@@ -487,7 +487,11 @@
 		overflow-x: auto;
 		overscroll-behavior-x: contain;
 		/* A fade at the edge says the row scrolls. */
-		mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+		mask-image: linear-gradient(
+			to right,
+			#000 calc(100% - 1.5rem),
+			transparent
+		);
 	}
 
 	.dv-group {

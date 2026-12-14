@@ -130,9 +130,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 	useEffect(() => {
 		controllerRef.current?.tools.setReadOnly(readOnly);
 		if (readOnly)
-			setTool((now) =>
-				MEASURE_TOOLS.includes(now) ? 'scroll' : now,
-			);
+			setTool((now) => (MEASURE_TOOLS.includes(now) ? 'scroll' : now));
 	}, [readOnly, controllerRef, loader.activeSeries]);
 
 	// The measurements belong to the series on screen.

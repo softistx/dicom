@@ -118,7 +118,9 @@ function numeric(
 		if (item.ValueType !== 'NUM' || conceptOf(item) !== code) continue;
 		const measured = asItems(item.MeasuredValueSequence)[0];
 		if (!measured) continue;
-		const value = Number(str(measured.NumericValue));
+		const raw = str(measured.NumericValue);
+		if (raw === null) continue;
+		const value = Number(raw);
 		const unit = str(
 			asItems(measured.MeasurementUnitsCodeSequence)[0]?.CodeValue,
 		);
@@ -214,12 +216,14 @@ export function parseRdsr(tags: Item): RdsrValues {
 	const ctdiValues = ctEvents
 		.map((event) => event.ctdiVolMGy)
 		.filter((value): value is number => value !== null);
+	// A half total (only fluoroscopy or only acquisition) would understate: both or the events.
+	const fluoroDap = numeric(projection, CODE.fluoroDapTotal, 'dap');
+	const acquisitionDap = numeric(projection, CODE.acquisitionDapTotal, 'dap');
 	const dapTotal =
 		numeric(projection, CODE.dapTotal, 'dap') ??
-		sum([
-			numeric(projection, CODE.fluoroDapTotal, 'dap'),
-			numeric(projection, CODE.acquisitionDapTotal, 'dap'),
-		]) ??
+		(fluoroDap !== null && acquisitionDap !== null
+			? round(fluoroDap + acquisitionDap)
+			: null) ??
 		sum(projectionEvents.map((event) => event.dapGyCm2));
 
 	return {

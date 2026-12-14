@@ -171,6 +171,7 @@ async function readReports(orthanc: OrthancClient, orthancStudyId: string) {
 				});
 			} catch (error) {
 				log.warn('dose report unreadable, skipped', {
+					instanceId,
 					error: error instanceof Error ? error.message : 'unknown',
 				});
 			}

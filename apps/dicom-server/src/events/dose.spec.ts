@@ -101,6 +101,23 @@ describe('parseRdsr', () => {
 		expect(values.ctdiVolMaxMGy).toBeNull();
 	});
 
+	it('ignores an empty numeric value and a half DAP total', () => {
+		const report: Report = fluoroReport({
+			content: [
+				container(
+					'113702',
+					'Accumulated X-Ray Dose Data',
+					num('113722', 'Dose Area Product Total', '', 'Gy.m2'),
+					num('113726', 'Fluoro Dose Area Product Total', '0.5', 'Gy.cm2'),
+				),
+				...fluoroReport().content.slice(1),
+			],
+		});
+		const values = parseRdsr(toTags(report));
+		// Total empty and only one half: rebuilt from the two events (100 + 25).
+		expect(values.dapTotalGyCm2).toBe(125);
+	});
+
 	it('survives a report with no content and recognises RDSRs by SOP class', () => {
 		expect(isRdsr(toTags(ctReport()))).toBe(true);
 		expect(isRdsr({ SOPClassUID: '1.2.840.10008.5.1.4.1.1.2' })).toBe(false);
@@ -166,6 +183,44 @@ function setup(instances: Record<string, Record<string, unknown>>) {
 }
 
 const CT_UID = '1.2.826.0.1.3680043.10.1139.1';
+
+describe('dose reports failures', () => {
+	it('lets a queue failure through without recording the emission', async () => {
+		const state = memoryDoseState();
+		const reports = createDoseReports({
+			orthanc: fakeOrthanc({ sr1: toTags(ctReport()) }),
+			queue: {
+				add: async () => {
+					throw new Error('redis down');
+				},
+			},
+			state,
+		});
+		await expect(
+			reports.extract('s1', draft(CT_UID, ['CT', 'SR'])),
+		).rejects.toThrow('redis down');
+		expect(await state.getEmitted(CT_UID)).toBeNull();
+	});
+
+	it('lets an Orthanc failure other than not-found through', async () => {
+		const orthanc = createOrthancClient({
+			url: 'http://orthanc:8042',
+			user: 'u',
+			password: 'p',
+			timeoutMs: 200,
+			fetch: (async () =>
+				new Response('x', { status: 503 })) as unknown as typeof fetch,
+		});
+		const reports = createDoseReports({
+			orthanc,
+			queue: { add: async () => undefined },
+			state: memoryDoseState(),
+		});
+		await expect(
+			reports.extract('s1', draft(CT_UID, ['CT'])),
+		).rejects.toThrow();
+	});
+});
 
 describe('dose reports', () => {
 	it('emits the contract payload for a study with a CT RDSR, once', async () => {
