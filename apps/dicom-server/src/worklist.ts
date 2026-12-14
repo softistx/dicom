@@ -15,6 +15,7 @@ import {
 	isPlainDicomText,
 } from '../../../packages/dicom/src/accession';
 import { type Element, encodeWorklistFile } from './dicom-file';
+import type { OrthancClient } from './orthanc';
 import { generateStudyUid, isUid } from './uid';
 
 /**
@@ -93,9 +94,14 @@ export const worklistBody = z.strictObject({
 export type WorklistRequest = z.infer<typeof worklistBody>;
 
 export class WorklistConflictError extends Error {
-	constructor(reason: string) {
+	readonly code: 'worklist.conflict' | 'worklist.study-conflict';
+	constructor(
+		reason: string,
+		code: 'worklist.conflict' | 'worklist.study-conflict' = 'worklist.conflict',
+	) {
 		super(reason);
 		this.name = 'WorklistConflictError';
+		this.code = code;
 	}
 }
 
@@ -173,6 +179,8 @@ const fileKey = (accessionNumber: string) =>
 export function createWorklistStore(options: {
 	readonly directory: string;
 	readonly uidRoot: string;
+	/** Checks a client-supplied study UID against the studies Orthanc holds; none: not checked. */
+	readonly orthanc?: Pick<OrthancClient, 'lookup' | 'getJson'>;
 }): WorklistStore {
 	const { directory } = options;
 	// One writer per accession number at a time (one dicom-server per instance).
@@ -198,6 +206,24 @@ export function createWorklistStore(options: {
 		}
 	}
 
+	/** A study UID the client chose must not already belong to another patient. */
+	async function checkStudyUid(request: WorklistRequest): Promise<void> {
+		if (!options.orthanc || !request.studyInstanceUid) return;
+		const hits = await options.orthanc.lookup(request.studyInstanceUid);
+		for (const hit of hits) {
+			if (hit.Type !== 'Study' || !/^[0-9a-f-]{20,64}$/.test(hit.ID)) continue;
+			const study = await options.orthanc.getJson<{
+				// biome-ignore lint/style/useNamingConvention: Orthanc's JSON
+				PatientMainDicomTags?: { PatientID?: string };
+			}>(`/studies/${hit.ID}`);
+			if (study.PatientMainDicomTags?.PatientID !== request.patient.id)
+				throw new WorklistConflictError(
+					'The study instance UID already belongs to another patient',
+					'worklist.study-conflict',
+				);
+		}
+	}
+
 	async function atomicWrite(file: string, content: string | Uint8Array) {
 		const temporary = join(directory, `.${file}.tmp`);
 		await writeFile(temporary, content, { mode: 0o644 });
@@ -210,6 +236,7 @@ export function createWorklistStore(options: {
 				const key = fileKey(request.accessionNumber);
 				await mkdir(directory, { recursive: true });
 				const existing = await readSidecar(key);
+				await checkStudyUid(request);
 				if (existing) {
 					if (existing.organizationId !== request.organizationId) {
 						throw new WorklistConflictError(
@@ -275,7 +302,7 @@ const refuse = (
 
 function failure(error: unknown): Answer {
 	if (error instanceof WorklistConflictError) {
-		return refuse(409, 'worklist.conflict', error.message);
+		return refuse(409, error.code, error.message);
 	}
 	// The system error code only (EACCES, ENOSPC...), never a path or a value.
 	log.error('worklist write failed', {

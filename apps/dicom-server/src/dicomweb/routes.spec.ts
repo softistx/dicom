@@ -20,7 +20,10 @@ interface Call {
 
 type Handler = (call: Call) => Response | Promise<Response>;
 
-function build(handler: Handler = () => new Response('x', { status: 200 })) {
+function build(
+	handler: Handler = () => new Response('x', { status: 200 }),
+	ambiguous: string[] = [],
+) {
 	let time = 1_000_000;
 	const tickets = createTicketService({
 		store: memoryStore(),
@@ -37,6 +40,13 @@ function build(handler: Handler = () => new Response('x', { status: 200 })) {
 		},
 		async lookup(uid) {
 			lookups.push(uid);
+			if (ambiguous.includes(uid))
+				return [
+					// biome-ignore lint/style/useNamingConvention: Orthanc's field
+					{ ID: 'aaaaaaaa-bbbbbbbb-cccccccc-dddddddd-00000001', Type: 'Study' },
+					// biome-ignore lint/style/useNamingConvention: Orthanc's field
+					{ ID: 'aaaaaaaa-bbbbbbbb-cccccccc-dddddddd-00000002', Type: 'Study' },
+				];
 			return uid === OTHER
 				? []
 				: [
@@ -82,6 +92,34 @@ function build(handler: Handler = () => new Response('x', { status: 200 })) {
 
 const metadata = `studies/${A}/metadata`;
 const frame = `studies/${A}/series/${SERIES}/instances/${INSTANCE}/frames/1`;
+
+describe('a study UID held by two patients', () => {
+	it('answers 409 study.ambiguous on every target, and never serves a byte', async () => {
+		const t = build(undefined, [A]);
+		const view = (await t.issue('view')).ticket;
+		const download = (await t.issue('download')).ticket;
+		for (const path of [
+			metadata,
+			`studies/${A}/series`,
+			frame,
+			`studies/${A}/series/${SERIES}/instances/${INSTANCE}/bulkdata/7fe00010`,
+			`studies/${A}/archive`,
+		]) {
+			const response = await t.get(
+				path,
+				path.endsWith('/archive') ? download : view,
+			);
+			expect(response.status).toBe(409);
+			expect(((await response.json()) as { code: string }).code).toBe(
+				'study.ambiguous',
+			);
+		}
+		expect(t.calls).toEqual([]);
+		// A study with one holder is not refused as ambiguous.
+		expect((await t.get(`studies/${B}/metadata`, view)).status).not.toBe(409);
+		expect(t.calls).toHaveLength(1);
+	});
+});
 
 describe('DICOMweb gateway authentication', () => {
 	it('answers 401 without a ticket, and never reaches Orthanc', async () => {

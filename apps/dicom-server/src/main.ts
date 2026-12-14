@@ -129,6 +129,7 @@ const imports = createImportService({
 	quarantine: s3Quarantine(objects),
 	orthanc,
 	events,
+	marks: eventsState,
 	settings: config.imports,
 	now: Date.now,
 	live: new Map(),
@@ -144,6 +145,7 @@ const app = createApp({
 	worklist: createWorklistStore({
 		directory: config.worklist.directory,
 		uidRoot: config.worklist.uidRoot,
+		orthanc,
 	}),
 	checks: {
 		orthanc: () => orthanc.ping({ timeoutMs: config.healthTimeoutMs }),

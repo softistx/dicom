@@ -158,6 +158,7 @@ beforeAll(async () => {
 		);
 		return out.stdout.trim() === 'healthy';
 	});
+	const eventsState = memoryEventsState();
 	const imports = createImportService({
 		store: redisImportStore(redis),
 		locker: redisImportLocker(redis),
@@ -169,8 +170,9 @@ beforeAll(async () => {
 					if (!jobs.has(id)) jobs.set(id, data);
 				},
 			},
-			state: memoryEventsState(),
+			state: eventsState,
 		}),
+		marks: eventsState,
 		settings: {
 			tmpDir,
 			maxBytes: 64 * 1024 * 1024,
@@ -178,6 +180,7 @@ beforeAll(async () => {
 			maxInstanceBytes: 16 * 1024 * 1024,
 			ticketTtlSeconds: 600,
 			retentionSeconds: 86_400,
+			uidRoot: '2.25',
 		},
 		now: Date.now,
 		live: new Map(),

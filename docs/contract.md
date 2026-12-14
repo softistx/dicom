@@ -10,7 +10,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   beside its S3 store (MinIO) and Redis, with resource limits. Orthanc is reachable only from dicom-server and on the
   DICOM port the modalities send to.
 - Every HTTP endpoint is versioned under `/v1`. Errors are JSON `{ code, message }` with stable codes
-  (`ticket.expired`, `ticket.scope`, `study.not-found`, `worklist.conflict`, `import.too-large`,
+  (`ticket.expired`, `ticket.scope`, `study.not-found`, `study.ambiguous`, `worklist.conflict`, `import.too-large`,
   `import.unreadable`, …). The codes each endpoint returns are listed per area below and in the guides
   ([tickets](./tickets.md), [worklist](./worklist.md), [import](./import.md)).
 
@@ -50,7 +50,8 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   (a study outside the ticket, or a `view` ticket asking for the archive); `404 study.not-found` or
   `dicomweb.not-found`; `405 dicomweb.not-served` (STOW-RS, deletion); `406 dicomweb.not-acceptable`;
   `416 dicomweb.range`; `400 dicomweb.bad-query`, `dicomweb.bad-header` or `dicomweb.rejected`;
-  `502 dicomweb.upstream` and `504 dicomweb.timeout` when Orthanc does not answer correctly.
+  `502 dicomweb.upstream` and `504 dicomweb.timeout` when Orthanc does not answer correctly; `409 study.ambiguous`
+  when more than one study in Orthanc carries the UID (two patients share it), on every route including the archive.
 
 **Modality Worklist**
 
@@ -99,7 +100,11 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 - `POST /v1/imports/{importId}/commit` `{ studyInstanceUids, patient: { id, issuer } }` rewrites the patient tags (the
   originals kept in Original Attributes Sequence), stores the chosen studies in Orthanc and emits
   `dicom-study-received` with `source: "import"` and the `importId`. Answers `{ studies: [{ studyInstanceUid,
-  instanceCount, event: "emitted" | "unchanged" }] }`. Studies not chosen are discarded. A commit that failed part-way
+  instanceCount, event: "emitted" | "unchanged", originalStudyInstanceUid? }] }`. When Orthanc already holds the
+  study UID under another patient id, commit stores the study under new Study, Series and SOP UIDs (under
+  `DICOM_UID_ROOT`, the same for every instance of the import and for a retry) and keeps the originals in Original
+  Attributes Sequence; `studyInstanceUid` is then the new UID and `originalStudyInstanceUid` the one it came with, in
+  the commit answer, the import status and the event. Studies not chosen are discarded. A commit that failed part-way
   can be sent again; a committed import answers the same result.
 - `DELETE /v1/imports/{importId}` aborts and removes every file. An import not committed is purged 24 h after its
   creation (`IMPORT_RETENTION_SECONDS`), whatever its state.

@@ -25,6 +25,8 @@ export interface TranscoderOptions {
 
 export type TranscodeResult =
 	| { readonly status: 'gone' }
+	/** More than one study holds the UID (`study.ambiguous`): nothing is transcoded, a retry changes nothing. */
+	| { readonly status: 'ambiguous'; readonly code: 'study.ambiguous' }
 	| { readonly status: 'unchanged' }
 	| {
 			readonly status: 'done';
@@ -141,7 +143,14 @@ export function createTranscoder(options: TranscoderOptions): Transcoder {
 		signal: AbortSignal | undefined,
 	): Promise<TranscodeResult> {
 		const hits = await orthanc.lookup(studyInstanceUid);
-		const hit = hits.find((entry) => entry.Type === 'Study');
+		const studies = hits.filter((entry) => entry.Type === 'Study');
+		if (studies.length > 1) {
+			log.warn('study not transcoded, its UID is held by several studies', {
+				study: studyInstanceUid,
+			});
+			return { status: 'ambiguous', code: 'study.ambiguous' };
+		}
+		const hit = studies[0];
 		if (!hit || !SAFE_ID.test(hit.ID)) return { status: 'gone' };
 		const series = await orthanc.getJson<SeriesView[]>(
 			`/studies/${hit.ID}/series?expand`,

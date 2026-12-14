@@ -68,6 +68,8 @@ export const importRecord = z.object({
 			studies: z.array(
 				z.object({
 					studyInstanceUid: z.string(),
+					/** Set when the study was stored under new UIDs. */
+					originalStudyInstanceUid: z.string().optional(),
 					instanceCount: z.number(),
 					event: z.enum(['emitted', 'unchanged']),
 				}),

@@ -44,10 +44,19 @@ export interface EventsState {
 	/** The instance count at the study's last emission, or null when never emitted. */
 	getEmitted(studyInstanceUid: string): Promise<number | null>;
 	setEmitted(studyInstanceUid: string, instanceCount: number): Promise<void>;
+	/**
+	 * Marks a study as being imported: the follower skips its stable-study
+	 * changes until the commit clears the mark (or `ttlSeconds` passes, should
+	 * the commit crash).
+	 */
+	markImporting(studyInstanceUid: string, ttlSeconds: number): Promise<void>;
+	clearImporting(studyInstanceUid: string): Promise<void>;
+	isImporting(studyInstanceUid: string): Promise<boolean>;
 }
 
 const SINCE_KEY = 'dicom:events:since';
 const EMITTED_KEY = 'dicom:events:emitted';
+const IMPORTING_KEY = 'dicom:events:importing:';
 
 export function redisEventsState(
 	client: EmittedHashClient,
@@ -77,16 +86,36 @@ export function redisEventsState(
 				retentionSeconds,
 			);
 		},
+		async markImporting(studyInstanceUid, ttlSeconds) {
+			await client.send('SET', [
+				`${IMPORTING_KEY}${studyInstanceUid}`,
+				'importing',
+				'EX',
+				String(ttlSeconds),
+			]);
+		},
+		async clearImporting(studyInstanceUid) {
+			await client.send('DEL', [`${IMPORTING_KEY}${studyInstanceUid}`]);
+		},
+		async isImporting(studyInstanceUid) {
+			const found = await client.send('EXISTS', [
+				`${IMPORTING_KEY}${studyInstanceUid}`,
+			]);
+			return Number(found) > 0;
+		},
 	};
 }
 
 export function memoryEventsState(): EventsState & {
 	readonly emitted: Map<string, number>;
+	readonly importing: Set<string>;
 } {
 	let since = 0;
 	const emitted = new Map<string, number>();
+	const importing = new Set<string>();
 	return {
 		emitted,
+		importing,
 		getSince: async () => since,
 		setSince: async (seq) => {
 			since = seq;
@@ -95,5 +124,12 @@ export function memoryEventsState(): EventsState & {
 		setEmitted: async (uid, count) => {
 			emitted.set(uid, count);
 		},
+		markImporting: async (uid) => {
+			importing.add(uid);
+		},
+		clearImporting: async (uid) => {
+			importing.delete(uid);
+		},
+		isImporting: async (uid) => importing.has(uid),
 	};
 }

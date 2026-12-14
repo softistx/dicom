@@ -54,7 +54,32 @@ const item: WorklistItem = {
 	requestingPhysician: 'Roe^Richard',
 };
 
-function build(uidRoot = '2.25') {
+/** A fake Orthanc holding one study of the given patient under the given UID. */
+function holder(uid: string, patientId: string) {
+	const id = '00112233-44556677-8899aabb-ccddeeff-00112233';
+	return {
+		async lookup(asked: string) {
+			return asked === uid ? [{ ID: id, Type: 'Study' }] : [];
+		},
+		async getJson<T>(): Promise<T> {
+			return {
+				PatientMainDicomTags: { PatientID: patientId },
+			} as T;
+		},
+	};
+}
+
+function build(uidRoot = '2.25', orthanc?: ReturnType<typeof holder>) {
+	if (orthanc) {
+		return createApp({
+			tickets: createTicketService({ store: memoryStore() }),
+			verifier: issuer.verifier,
+			metrics: createMetrics(),
+			checks: {},
+			healthTimeoutMs: 200,
+			worklist: createWorklistStore({ directory, uidRoot, orthanc }),
+		});
+	}
 	const app = createApp({
 		tickets: createTicketService({ store: memoryStore() }),
 		verifier: issuer.verifier,
@@ -66,8 +91,12 @@ function build(uidRoot = '2.25') {
 	return app;
 }
 
-async function client(scope = SCOPES.worklist, uidRoot?: string) {
-	const app = build(uidRoot);
+async function client(
+	scope = SCOPES.worklist,
+	uidRoot?: string,
+	orthanc?: ReturnType<typeof holder>,
+) {
+	const app = build(uidRoot, orthanc);
 	const token = await issuer.token({ scope });
 	return {
 		app,
@@ -205,6 +234,35 @@ describe('the worklist routes', () => {
 		expect(
 			(await readdir(directory)).filter((f) => f.endsWith('.wl')),
 		).toHaveLength(1);
+	});
+
+	it('answers worklist.study-conflict for a study UID that exists for another patient', async () => {
+		const { options } = await client(
+			SCOPES.worklist,
+			undefined,
+			holder('1.2.3', 'OTHER-PATIENT'),
+		);
+		const refused = await publishWorklistItem(options, {
+			...item,
+			studyInstanceUid: '1.2.3',
+		}).catch((error) => error);
+		expect(refused).toBeInstanceOf(DicomServerError);
+		expect((refused as DicomServerError).code).toBe('worklist.study-conflict');
+		expect((refused as DicomServerError).status).toBe(409);
+		expect(
+			(await readdir(directory)).filter((f) => f.endsWith('.wl')),
+		).toHaveLength(0);
+		// The same UID for the same patient is accepted, and so is an unknown UID.
+		const same = await client(
+			SCOPES.worklist,
+			undefined,
+			holder('1.2.3', 'P-1'),
+		);
+		const ok = await publishWorklistItem(same.options, {
+			...item,
+			studyInstanceUid: '1.2.3',
+		});
+		expect(ok.studyInstanceUid).toBe('1.2.3');
 	});
 
 	it('refuses an invalid accession number before the call, and again on the server', async () => {

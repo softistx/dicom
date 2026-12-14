@@ -102,7 +102,15 @@ export function createFollower(options: FollowerOptions): Follower {
 						options.organizations,
 						change.ID,
 					);
-					if (draft) {
+					if (
+						draft &&
+						(await options.state.isImporting(draft.studyInstanceUid))
+					) {
+						// An import is still storing this study: its commit emits the event.
+						log.info('stable study skipped, an import is committing it', {
+							studyInstanceUid: draft.studyInstanceUid,
+						});
+					} else if (draft) {
 						const result = await options.events.emit(draft, String(change.Seq));
 						if (result === 'emitted') emitted += 1;
 						await options.doseReports?.extract(change.ID, draft);

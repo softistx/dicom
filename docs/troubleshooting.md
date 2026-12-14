@@ -32,6 +32,14 @@ The study is not in the ticket, or a `view` ticket asked for the archive. Issue 
 
 The accession number belongs to another organisation, or you sent another `studyInstanceUid` for an existing entry. See [worklist](./worklist.md).
 
+### `409 worklist.study-conflict`
+
+The `studyInstanceUid` you sent already exists in Orthanc for another patient id. Leave it out to get a generated one, or send the UID of that patient's study.
+
+### `409 study.ambiguous`
+
+More than one study in Orthanc carries the UID (two patients share it, usually from a modality or an import before UIDs were remapped), so the gateway and the HTJ2K transcoder refuse to pick one. Imports remap a colliding UID on commit; fix the older studies in Orthanc by giving one of them a new UID.
+
 ### `413 import.too-large` / `422 import.unreadable`
 
 Over `IMPORT_MAX_BYTES` or `IMPORT_MAX_FILES` once unpacked, or not a readable zip of DICOM files. `GET /v1/imports/{id}` lists `skipped` counts. See [import](./import.md).
@@ -45,6 +53,10 @@ The study is not transcoded yet (`dicom_htj2k_jobs_queued` on `/metrics`), the r
 ### No "images received" event, or `organizationId: null`
 
 The study is announced only after `STUDY_QUIET_SECONDS` without a new instance. A `null` organisation means no worklist entry matched and the AE title is not in `AE_ORGANIZATIONS`. Orthanc also refuses a store from an AE title that is not in `ACCEPTED_AE_TITLES` or from another address: the modality's IP must be the one listed (Orthanc does not resolve names).
+
+### A `source: "modality"` event for a study you imported
+
+The importing mark expired: a commit that ran longer than 30 minutes lost it, and the follower announced the study. Deliver the import event as the source of truth and deduplicate on `studyInstanceUid` with `update`.
 
 ### The same event arrives twice
 
