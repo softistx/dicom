@@ -30,6 +30,10 @@ import '@softistx/dicom-viewer/styles.css';
 
 Scroll: mouse wheel, the slider, arrow keys, Home and End. No single printable key is bound, and never `/`.
 
+## One viewer per page
+
+Mount one `DicomViewer` per page. Cornerstone3D's engine, its tool state and its image cache are process-wide, and the ticket session of a viewer is registered by its DICOMweb root, so two viewers on one page would share (and purge) one cache. Several studies go through `studies` and the priors list, not several instances.
+
 ## Theme
 
 The viewer reads `@softistx/material` CSS variables with fallbacks (`--primary`, `--surface`, ...), so it follows the host's theme and dark mode. Import `@softistx/dicom-viewer/styles.css` once.
