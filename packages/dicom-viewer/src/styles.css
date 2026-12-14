@@ -590,4 +590,21 @@
 	--dv-surface-high: #26232f;
 	--dv-card: #1b1923;
 	--dv-border: #34303f;
+	/* Material's tokens, so its EmptyState, ErrorState and Skeleton read the dark chrome. */
+	--foreground: var(--dv-fg);
+	--muted-foreground: var(--dv-muted-fg);
+	--card: var(--dv-card);
+	--card-foreground: var(--dv-fg);
+	--border: var(--dv-border);
+	--muted: #26252d;
+	--color-foreground: var(--foreground);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-border: var(--border);
+	--color-muted: var(--muted);
+	/* EmptyState and ErrorState resolve this at :root, so it is set here too. */
+	--nxgt-state-desc-color: var(--dv-fg);
+	/* A muted neutral on the black stage, not the primary tint. */
+	--nxgt-skeleton-bg: #1b1a21;
 }

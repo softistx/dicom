@@ -144,6 +144,49 @@ async function drawDemo(page: Page): Promise<void> {
 		});
 }
 
+/** WCAG contrast of an element's text against the first opaque background above it. */
+async function contrastOf(page: Page, text: string, scope: string) {
+	return page.evaluate(
+		({ text, scope }) => {
+			const rgba = (c: string) => {
+				const k = document.createElement('canvas');
+				k.width = k.height = 1;
+				const x = k.getContext('2d', { willReadFrequently: true });
+				if (!x) return [0, 0, 0, 0];
+				x.clearRect(0, 0, 1, 1);
+				x.fillStyle = c;
+				x.fillRect(0, 0, 1, 1);
+				return [...x.getImageData(0, 0, 1, 1).data];
+			};
+			const lum = (v: number[]) => {
+				const f = (n: number) => {
+					const c = n / 255;
+					return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+				};
+				return 0.2126 * f(v[0]) + 0.7152 * f(v[1]) + 0.0722 * f(v[2]);
+			};
+			const root = document.querySelector(scope);
+			const el = [...(root?.querySelectorAll('*') ?? [])].find(
+				(n) => n.children.length === 0 && n.textContent?.trim() === text,
+			);
+			if (!el) return 0;
+			const fg = rgba(getComputedStyle(el).color);
+			let bg = [255, 255, 255, 255];
+			for (let n: Element | null = el; n; n = n.parentElement) {
+				const c = rgba(getComputedStyle(n).backgroundColor);
+				if (c[3] === 255) {
+					bg = c;
+					break;
+				}
+			}
+			const a = lum(fg) + 0.05;
+			const b = lum(bg) + 0.05;
+			return Math.max(a, b) / Math.min(a, b);
+		},
+		{ text, scope },
+	);
+}
+
 const server = serveStrict('storybook-static');
 const browser = await chromium.launch({
 	headless: true,
@@ -759,6 +802,13 @@ try {
 		await page.screenshot({
 			path: join(captures, 'slice15-viewer-1440-light-read-only.png'),
 		});
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'dark'),
+		);
+		await ready(page);
+		await page.screenshot({
+			path: join(captures, 'slice15-viewer-1440-dark-read-only.png'),
+		});
 		await resize({ width: 360, height: 780 });
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'dark'),
@@ -859,6 +909,17 @@ try {
 			(await page.locator('.dv-error').getByText('No series').count()) === 1,
 			'the empty study says "No series" in the stage',
 		);
+		{
+			const ratio = await contrastOf(
+				page,
+				'This study has no viewable series.',
+				'.dv-error',
+			);
+			check(
+				ratio >= 4.5,
+				`the empty state description reaches AA on its dark card (${ratio.toFixed(2)})`,
+			);
+		}
 		check(
 			(await page.locator('.dv-panel').getByText('No series').count()) === 0,
 			'the panel does not repeat the empty state',
@@ -880,6 +941,17 @@ try {
 				.count()) === 1,
 			'the error state always carries a description sentence',
 		);
+		{
+			const ratio = await contrastOf(
+				page,
+				'The images could not be loaded. Retry, or contact support.',
+				'.dv-error',
+			);
+			check(
+				ratio >= 4.5,
+				`the error description reaches AA on its dark card (${ratio.toFixed(2)})`,
+			);
+		}
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--loading', 'light'),
 		);
