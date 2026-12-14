@@ -34,6 +34,20 @@ export class OrthancError extends Error {
 	}
 }
 
+/** The only request headers the gateway lets through to Orthanc. */
+export interface OrthancStreamHeaders {
+	readonly accept?: string;
+	readonly range?: string;
+}
+
+/** One hit of `POST /tools/lookup` (Orthanc's own field names). */
+export interface OrthancLookupHit {
+	// biome-ignore lint/style/useNamingConvention: Orthanc's JSON
+	readonly ID: string;
+	// biome-ignore lint/style/useNamingConvention: Orthanc's JSON
+	readonly Type: string;
+}
+
 export interface OrthancOptions {
 	readonly url: string;
 	readonly user: string;
@@ -55,6 +69,26 @@ export interface OrthancClient {
 		body: unknown,
 		options?: { timeoutMs?: number },
 	): Promise<T>;
+	/**
+	 * A raw GET whose body is streamed, never buffered: the gateway's DICOMweb
+	 * passthrough. `timeoutMs` bounds the wait for the response head only, the body
+	 * then flows until it ends or `signal` aborts. Throws an `OrthancError` when
+	 * Orthanc cannot be reached; an HTTP error status is returned as it is, for the
+	 * caller to map (Orthanc's text never reaches a client).
+	 */
+	stream(
+		path: string,
+		options?: {
+			headers?: OrthancStreamHeaders;
+			signal?: AbortSignal;
+			timeoutMs?: number;
+		},
+	): Promise<Response>;
+	/** `POST /tools/lookup`: the Orthanc resources holding a DICOM UID. */
+	lookup(
+		uid: string,
+		options?: { timeoutMs?: number },
+	): Promise<readonly OrthancLookupHit[]>;
 	/** `GET /system`: throws an `OrthancError` when Orthanc is unreachable or refuses the account. */
 	ping(options?: { timeoutMs?: number }): Promise<void>;
 }
@@ -149,7 +183,86 @@ export function createOrthancClient(options: OrthancOptions): OrthancClient {
 		}
 	}
 
+	async function stream(
+		path: string,
+		opts?: {
+			headers?: OrthancStreamHeaders;
+			signal?: AbortSignal;
+			timeoutMs?: number;
+		},
+	): Promise<Response> {
+		const controller = new AbortController();
+		const timer = setTimeout(
+			() => controller.abort(new DOMException('timeout', 'TimeoutError')),
+			opts?.timeoutMs ?? options.timeoutMs,
+		);
+		const onAbort = () => controller.abort(opts?.signal?.reason);
+		opts?.signal?.addEventListener('abort', onAbort, { once: true });
+		try {
+			return await doFetch(`${base}${path}`, {
+				method: 'GET',
+				headers: {
+					...opts?.headers,
+					authorization,
+					'accept-encoding': 'identity',
+				},
+				signal: controller.signal,
+				redirect: 'error',
+				// The bytes pass as Orthanc sent them: no decoding, so no
+				// content-length/content-encoding mismatch.
+				decompress: false,
+			} as RequestInit);
+		} catch (error) {
+			if (
+				error instanceof DOMException &&
+				(error.name === 'TimeoutError' || error.name === 'AbortError')
+			) {
+				throw new OrthancError(
+					'orthanc.timeout',
+					`Orthanc did not answer ${path} in time`,
+					{ cause: error },
+				);
+			}
+			throw new OrthancError(
+				'orthanc.unreachable',
+				`Orthanc is unreachable (${path})`,
+				{ cause: error },
+			);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
 	return {
+		stream,
+		async lookup(uid, opts) {
+			// Text, not JSON: Orthanc looks up the body as it is.
+			let response: Response;
+			try {
+				response = await doFetch(`${base}/tools/lookup`, {
+					method: 'POST',
+					headers: {
+						authorization,
+						accept: 'application/json',
+						'content-type': 'text/plain',
+					},
+					body: uid,
+					signal: AbortSignal.timeout(opts?.timeoutMs ?? options.timeoutMs),
+					redirect: 'error',
+				});
+			} catch (error) {
+				throw new OrthancError(
+					'orthanc.unreachable',
+					'Orthanc is unreachable (/tools/lookup)',
+					{ cause: error },
+				);
+			}
+			if (!response.ok) {
+				await response.body?.cancel().catch(() => undefined);
+				throw statusError(response.status, '/tools/lookup');
+			}
+			return (await response.json()) as OrthancLookupHit[];
+		},
 		getJson: (path, opts) => request('GET', path, undefined, opts?.timeoutMs),
 		postJson: (path, body, opts) =>
 			request('POST', path, body, opts?.timeoutMs),
