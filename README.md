@@ -8,6 +8,7 @@ DICOM imaging for the house stack: a hardened Orthanc, a Bun DICOMweb gateway an
 |---|---|
 | `orthanc/` | The hardened Orthanc image (slice 1) |
 | `apps/dicom-server` | The Bun DICOMweb gateway in front of Orthanc (private app, not published to npm) |
+| `deploy/` | The compose fragment a consuming app includes, and the secret-file helper ([operator guide](docs/deploy.md)) |
 | `packages/dicom` | `@softistx/dicom`, server helpers (public) |
 | `packages/dicom-viewer` | `@softistx/dicom-viewer`, the React viewer (restricted) |
 

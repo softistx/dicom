@@ -16,6 +16,10 @@ import { createOrganizationResolver } from './events/organization';
 import { bindStudyReceivedQueue } from './events/queue';
 import { redisEventsState } from './events/state';
 import { createStudyEvents } from './events/study-events';
+import { createEncoder } from './htj2k/encoder';
+import { startHtj2kWorker, withTranscodeOnReceived } from './htj2k/queue';
+import { createHtj2kServer } from './htj2k/serve';
+import { createTranscoder } from './htj2k/transcode';
 import { createImportService } from './imports/service';
 import {
 	redisImportLocker,
@@ -26,7 +30,7 @@ import { createMetrics } from './metrics';
 import { createObjects } from './objects';
 import { createOrthancClient } from './orthanc';
 import { createTicketService, redisTicketStore } from './tickets/tickets';
-import { createWorklistStore } from './worklist';
+import { createWorklistStore, sweepWorklistTemporaries } from './worklist';
 
 /** The DICOMweb gateway in front of Orthanc (slice 2: its foundation; the routes come with the next slices). */
 
@@ -77,9 +81,45 @@ const verifier = clavix({
 	audience: config.clavix.audience,
 });
 
-const eventsState = redisEventsState(redis);
+// A crash between a worklist write and its rename leaves a `.tmp` file behind.
+const swept = await sweepWorklistTemporaries(config.worklist.directory);
+if (swept > 0) log.info('swept worklist leftovers', { count: swept });
+const metrics = createMetrics();
+const eventsState = redisEventsState(redis, config.eventsRetentionSeconds);
+
+// HTJ2K: frames transcoded in the background into object storage, served in place of the originals when asked.
+const htj2k = config.htj2k.enabled
+	? createHtj2kServer({ store: objects, metrics })
+	: undefined;
+
+const transcode = config.htj2k.enabled
+	? startHtj2kWorker({
+			client: redis,
+			jobTimeoutMs: config.htj2k.jobTimeoutMs,
+			metrics,
+			transcoder: createTranscoder({
+				orthanc,
+				store: objects,
+				metrics,
+				concurrency: config.htj2k.concurrency,
+				encoder: createEncoder({
+					compressBin: config.htj2k.compressBin,
+					concurrency: config.htj2k.concurrency,
+					timeoutMs: config.htj2k.frameTimeoutMs,
+					cpuSeconds: config.htj2k.cpuSeconds,
+					memoryMb: config.htj2k.memoryMb,
+					nice: config.htj2k.nice,
+					tmpDir: config.htj2k.tmpDir,
+				}),
+			}),
+		})
+	: undefined;
+
+const studyReceived = bindStudyReceivedQueue(redis);
 const events = createStudyEvents({
-	queue: bindStudyReceivedQueue(redis),
+	queue: transcode
+		? withTranscodeOnReceived(studyReceived, transcode.queue)
+		: studyReceived,
 	state: eventsState,
 });
 
@@ -97,9 +137,9 @@ const imports = createImportService({
 const app = createApp({
 	imports,
 	verifier,
-	metrics: createMetrics(),
+	metrics,
 	tickets: createTicketService({ store: redisTicketStore(redis) }),
-	dicomweb: { orthanc, timeoutMs: 120_000 },
+	dicomweb: { orthanc, timeoutMs: 120_000, ...(htj2k ? { htj2k } : {}) },
 	healthTimeoutMs: config.healthTimeoutMs,
 	worklist: createWorklistStore({
 		directory: config.worklist.directory,
@@ -116,6 +156,7 @@ const app = createApp({
 	},
 });
 
+
 // "Images received" events: follows Orthanc's change feed from its saved position.
 const studyEvents = createFollower({
 	orthanc,
@@ -124,7 +165,7 @@ const studyEvents = createFollower({
 	doseReports: createDoseReports({
 		orthanc,
 		queue: bindDoseReportQueue(redis),
-		state: redisDoseState(redis),
+		state: redisDoseState(redis, config.eventsRetentionSeconds),
 	}),
 	organizations: createOrganizationResolver({
 		worklistDirectory: config.worklist.directory,
@@ -144,6 +185,7 @@ app
 	.onStop(async () => {
 		clearInterval(importSweeper);
 		await studyEvents.stop();
+		await transcode?.worker.stop();
 		redisBackground.stop();
 		redis.close();
 		await telemetry.close();

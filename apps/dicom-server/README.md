@@ -8,7 +8,7 @@ The Bun gateway in front of Orthanc (slice 2 of [docs/plan.md](../../docs/plan.m
 |---|---|---|
 | `GET /live` | none | 200 while the process is up (the container's probe) |
 | `GET /health` | none, internal network | readiness: one entry per dependency (`orthanc`, `redis`, `s3`), 503 when one is down |
-| `GET /metrics` | none, internal network | Prometheus text: request counts and durations by route template and status class, `dicom_dependency_up` per dependency |
+| `GET /metrics` | none, internal network | Prometheus text: request counts and durations by route template and status class, `dicom_dependency_up` per dependency, `dicom_htj2k_*` for the transcoding |
 | `PUT /v1/worklist/{accessionNumber}` | machine token, scope `dicom:worklist` | publishes or replaces a Modality Worklist entry (idempotent), `{ studyInstanceUid }` |
 | `DELETE /v1/worklist/{accessionNumber}` | machine token, scope `dicom:worklist` | removes it (204, also when already gone); `?organizationId=` is required (400 without it), another organisation's entry is a 409 |
 | `GET /v1/dicomweb/*` | `Authorization: DicomTicket <ticket>` | the DICOMweb gateway, see below |
@@ -27,7 +27,7 @@ The Bun gateway in front of Orthanc (slice 2 of [docs/plan.md](../../docs/plan.m
 | `…/metadata`, `…/frames/{n,…}`, `…/rendered`, `…/thumbnail`, `…/bulk/{tag}` (study, series or instance level where DICOMweb has them) | `view` | WADO-RS, streamed without buffering |
 | `GET /studies/{s}/archive` | `download` | a zip of the study's DICOM files with a DICOMDIR |
 
-STOW-RS, deletion and a whole-study retrieve are not served. Only `Accept` and `Range` reach Orthanc (validated); the transfer syntax in `Accept` is passed through, and when Orthanc cannot produce it the gateway retries once with `transfer-syntax=*` (HTJ2K transcoding comes later). Paths and query strings are rebuilt from a whitelist, never forwarded as sent; Orthanc's error text never reaches the caller (it is mapped to 400, 404, 406, 416, 502 or 504). Responses are `cache-control: private, no-store`. `BulkDataURI`s inside metadata are not rewritten yet.
+STOW-RS, deletion and a whole-study retrieve are not served. Only `Accept` and `Range` reach Orthanc (validated); the transfer syntax in `Accept` is passed through, and when Orthanc cannot produce it the gateway retries once with `transfer-syntax=*` (a transcoded study is served as stored HTJ2K when the request asks for it first, see [HTJ2K transcoding](../../docs/htj2k.md)). Paths and query strings are rebuilt from a whitelist, never forwarded as sent; Orthanc's error text never reaches the caller (it is mapped to 400, 404, 406, 416, 502 or 504). Responses are `cache-control: private, no-store`. `BulkDataURI`s inside metadata are not rewritten yet.
 
 Every call is logged once, when the body ends, by `dicom-server.audit`: ticket id, organisation, subject, study, method, path, status, bytes and outcome (`complete`, `aborted`, `error`). Never the ticket secret, the query string, a patient name or image data.
 
@@ -51,6 +51,7 @@ Read once at start-up; a missing or malformed value stops the process (exit 78) 
 | `IMPORT_MAX_BYTES` / `IMPORT_MAX_FILES` / `IMPORT_MAX_INSTANCE_BYTES` | import caps, default 4 GiB, 50 000 files, 256 MiB per instance |
 | `IMPORT_TICKET_TTL_SECONDS` / `IMPORT_RETENTION_SECONDS` / `IMPORT_SWEEP_MS` | upload ticket life (3600), purge of an uncommitted import (86400), purge interval (600000) |
 | `HEALTH_TIMEOUT_MS` | per-dependency check timeout, default 2000 |
+| `HTJ2K_*` | the background HTJ2K transcoding and its limits (concurrency, timeouts, CPU, memory, nice), see [HTJ2K transcoding](../../docs/htj2k.md) |
 
 ## Run
 

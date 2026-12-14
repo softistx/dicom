@@ -27,7 +27,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 - `POST /v1/tickets` (machine token) `{ organizationId, scope: "view" | "download", studyInstanceUids: string[] (1 to
   10: a study and its priors), subject: { kind: "staff" | "patient", id }, ttlSeconds? (default 300, max 900) }` →
   `{ ticketId, ticket, expiresAt }`. The ticket is opaque, bound to those studies and that scope, never to a user
-  token. `DELETE /v1/tickets/{ticketId}` revokes it.
+  token. `DELETE /v1/tickets/{ticketId}` revokes it (any holder of the `dicom:tickets` scope can revoke any ticket of the instance: one instance per consuming app, see [deploy](./deploy.md)).
 - The consuming app checks the user's rights and writes its own access log before asking for a ticket; dicom-server
   audits each relayed call (ticket id, subject, study, path, bytes) and serves nothing outside the ticket's studies.
 

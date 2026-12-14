@@ -1,0 +1,16 @@
+# Local override: builds both images from this checkout instead of pulling the
+# pinned ones (for a trial, the acceptance e2e and local development):
+#   DICOM_ORTHANC_IMAGE=dicom-orthanc:local DICOM_SERVER_IMAGE=dicom-server:local \
+#   docker compose -f deploy/compose.yaml -f deploy/compose.local.yaml up -d --build
+services:
+  orthanc:
+    build:
+      context: ../orthanc
+  worklists-init:
+    build:
+      context: ..
+      dockerfile: apps/dicom-server/Dockerfile
+  dicom-server:
+    build:
+      context: ..
+      dockerfile: apps/dicom-server/Dockerfile

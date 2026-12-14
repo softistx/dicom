@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -90,6 +91,39 @@ const shape = z.object({
 	IMPORT_SWEEP_MS: z.coerce.number().int().min(1000).default(600_000),
 	/** Wait between two reads of Orthanc's change feed. */
 	EVENTS_POLL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
+	/** How long the "last emitted" markers of the event follower are kept (days). */
+	EVENTS_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+	/** Transcode stable studies to HTJ2K for the viewer; off serves every frame as stored. */
+	HTJ2K_ENABLED: z
+		.enum(['true', 'false'])
+		.default('true')
+		.transform((value) => value === 'true'),
+	/** The pinned OpenJPH encoder shipped in the image. */
+	HTJ2K_COMPRESS_BIN: z.string().min(1).default('/usr/local/bin/ojph_compress'),
+	/** Encoder processes running at once, across every job (the CPU bound). */
+	HTJ2K_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+	/** One encoder process: killed past this. */
+	HTJ2K_FRAME_TIMEOUT_MS: z.coerce
+		.number()
+		.int()
+		.min(1000)
+		.max(600_000)
+		.default(60_000),
+	/** One study's job: aborted and retried past this. */
+	HTJ2K_JOB_TIMEOUT_MS: z.coerce
+		.number()
+		.int()
+		.min(10_000)
+		.max(86_400_000)
+		.default(3_600_000),
+	/** `ulimit -t` of one encoder process, in CPU seconds; 0 sets none. */
+	HTJ2K_CPU_SECONDS: z.coerce.number().int().min(0).max(3600).default(120),
+	/** `ulimit -v` of one encoder process, in MiB; 0 sets none. */
+	HTJ2K_MEMORY_MB: z.coerce.number().int().min(0).max(16_384).default(1024),
+	/** The encoder runs at this `nice` increment. */
+	HTJ2K_NICE: z.coerce.number().int().min(0).max(19).default(10),
+	/** Where one frame's raw pixels and codestream wait while it encodes. */
+	HTJ2K_TMP_DIR: z.string().min(1).default('/tmp'),
 	HEALTH_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(2000),
 });
 
@@ -123,6 +157,18 @@ export interface Config {
 		readonly sweepMs: number;
 	};
 	readonly eventsPollMs: number;
+	readonly eventsRetentionSeconds: number;
+	readonly htj2k: {
+		readonly enabled: boolean;
+		readonly compressBin: string;
+		readonly concurrency: number;
+		readonly frameTimeoutMs: number;
+		readonly jobTimeoutMs: number;
+		readonly cpuSeconds: number;
+		readonly memoryMb: number;
+		readonly nice: number;
+		readonly tmpDir: string;
+	};
 	readonly healthTimeoutMs: number;
 }
 
@@ -139,18 +185,46 @@ export class ConfigError extends Error {
 
 type Source = Readonly<Record<string, string | undefined>>;
 
-export function loadConfig(source: Source = process.env): Config {
+/**
+ * Secrets that may come from a file: `NAME_FILE` names a file (a Docker or
+ * Compose secret, `/run/secrets/...`) whose content, without its trailing
+ * newline, is the value. The file wins over `NAME`.
+ */
+const FILE_SECRETS = [
+	'ORTHANC_REST_PASSWORD',
+	'S3_ACCESS_KEY',
+	'S3_SECRET_KEY',
+] as const;
+
+export function loadConfig(
+	source: Source = process.env,
+	readSecret: (path: string) => string = (path) => readFileSync(path, 'utf8'),
+): Config {
 	// An empty variable counts as unset.
-	const cleaned = Object.fromEntries(
+	const cleaned: Record<string, string> = Object.fromEntries(
 		Object.entries(source).filter(
-			([, value]) => value !== undefined && value !== '',
+			(entry): entry is [string, string] =>
+				entry[1] !== undefined && entry[1] !== '',
 		),
 	);
+	const unreadable: string[] = [];
+	for (const name of FILE_SECRETS) {
+		const path = cleaned[`${name}_FILE`];
+		if (path === undefined) continue;
+		try {
+			cleaned[name] = readSecret(path).replace(/\r?\n$/, '');
+		} catch {
+			unreadable.push(`${name}_FILE`);
+		}
+	}
 	const parsed = shape.safeParse(cleaned);
-	if (!parsed.success) {
-		const names = new Set(
-			parsed.error.issues.map((issue) => String(issue.path[0])),
-		);
+	if (!parsed.success || unreadable.length > 0) {
+		const names = new Set([
+			...unreadable,
+			...(parsed.success
+				? []
+				: parsed.error.issues.map((issue) => String(issue.path[0]))),
+		]);
 		throw new ConfigError([...names].sort());
 	}
 	const env = parsed.data;
@@ -184,6 +258,18 @@ export function loadConfig(source: Source = process.env): Config {
 			sweepMs: env.IMPORT_SWEEP_MS,
 		},
 		eventsPollMs: env.EVENTS_POLL_MS,
+		eventsRetentionSeconds: env.EVENTS_RETENTION_DAYS * 24 * 3600,
+		htj2k: {
+			enabled: env.HTJ2K_ENABLED,
+			compressBin: env.HTJ2K_COMPRESS_BIN,
+			concurrency: env.HTJ2K_CONCURRENCY,
+			frameTimeoutMs: env.HTJ2K_FRAME_TIMEOUT_MS,
+			jobTimeoutMs: env.HTJ2K_JOB_TIMEOUT_MS,
+			cpuSeconds: env.HTJ2K_CPU_SECONDS,
+			memoryMb: env.HTJ2K_MEMORY_MB,
+			nice: env.HTJ2K_NICE,
+			tmpDir: env.HTJ2K_TMP_DIR,
+		},
 		healthTimeoutMs: env.HEALTH_TIMEOUT_MS,
 	};
 }
