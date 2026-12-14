@@ -2,7 +2,7 @@
 
 This repository's own code is MIT (see `LICENSE`). Orthanc and its plugins are never copied, patched or linked: they run as a separate container built `FROM` the official image and are reached over HTTP and DICOM only (see `AGENTS.md`).
 
-Orthanc is pinned as `orthancteam/orthanc:26.11.1` at digest `sha256:61dd74068ad95dd5c8b7eb404277e42b6b49bb6d9c6a7e69da95843f1291a9a3` (`orthanc/Dockerfile`). The versions below are the ones its startup log reports. Licences were read on 2026-12-14 from the upstream sources (the Orthanc team's GitHub mirrors, because orthanc.uclouvain.be did not answer) and, for the core, from `Orthanc --version` in the pinned image.
+Orthanc is pinned as `orthancteam/orthanc:26.11.1` at the multi-arch index digest `sha256:25738bcd515926ac8d33cacf09729a410a32c0a65d6cb8e61bd86fce81a4cd30` (`orthanc/Dockerfile`). The versions below are the ones its startup log reports. Licences were read on 2026-12-14 from the upstream sources (the Orthanc team's GitHub mirrors, because orthanc.uclouvain.be did not answer) and, for the core, from `Orthanc --version` in the pinned image.
 
 | Part (version in the pinned image) | Licence | Upstream source | How it is used |
 |---|---|---|---|

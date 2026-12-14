@@ -1,5 +1,5 @@
-# Local stack for development: Orthanc (our hardened image) and the MinIO it
-# stores into. dicom-server joins in slice 2. Every value comes from the
+# Local stack for development: Orthanc (our hardened image), the MinIO it
+# stores into, Redis, and dicom-server in front of Orthanc. Every value comes from the
 # environment (a local .env copied from .env.example, never committed); there
 # is no default credential.
 services:
@@ -44,6 +44,68 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+      start_interval: 2s
+
+  # The gateway. Reaches Orthanc (never published), Redis and the object store on
+  # the stack's network; only machine tokens of the configured Clavix issuer are
+  # accepted. 3000 is published on the loopback for local use only.
+  dicom-server:
+    build:
+      context: .
+      dockerfile: apps/dicom-server/Dockerfile
+    depends_on:
+      orthanc:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_REST_USER: ${ORTHANC_REST_USER:?set ORTHANC_REST_USER in .env}
+      ORTHANC_REST_PASSWORD: ${ORTHANC_REST_PASSWORD:?set ORTHANC_REST_PASSWORD in .env}
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-dicom}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      # Empty when unset: dicom-server then refuses to start and names the variable.
+      CLAVIX_ISSUER: ${CLAVIX_ISSUER:-}
+      CLAVIX_AUDIENCE: ${CLAVIX_AUDIENCE:-}
+    ports:
+      - '127.0.0.1:${DICOM_SERVER_PORT:-3000}:3000'
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 512M
+    # Liveness (/live), not /health: a dependency that is down is /health's to
+    # report and must not make the container restart.
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/live']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+      start_interval: 2s
+
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
       start_interval: 2s
 
   # MinIO is the object storage Orthanc writes to. The house image (Chainguard,
