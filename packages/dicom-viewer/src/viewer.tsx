@@ -209,13 +209,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 				});
 				void probe.body?.cancel();
 				if (probe.ok) {
-					if (
-						session.generation !== before &&
-						reloadedAt.current !== session.generation
-					) {
-						reloadedAt.current = session.generation;
-						await controllerRef.current?.reload();
-					} else if (reloadedAt.current !== session.generation) {
+					if (reloadedAt.current !== session.generation) {
 						reloadedAt.current = session.generation;
 						await controllerRef.current?.reload();
 					} else {

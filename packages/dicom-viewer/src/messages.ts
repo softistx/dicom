@@ -8,8 +8,6 @@ export const defaultMessages: ViewerMessages = {
 	tools: 'Reading tools',
 	image: 'Image',
 	slice: 'Slice',
-	previousSlice: 'Previous slice',
-	nextSlice: 'Next slice',
 	keyImage: 'Mark as key image',
 	keyImageMarked: 'Key image marked',
 	loading: 'Loading',

@@ -69,8 +69,6 @@ export interface ViewerMessages {
 	tools: string;
 	image: string;
 	slice: string;
-	previousSlice: string;
-	nextSlice: string;
 	keyImage: string;
 	keyImageMarked: string;
 	loading: string;
