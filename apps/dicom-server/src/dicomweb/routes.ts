@@ -3,6 +3,7 @@ import { createLogger } from '@softistx/telemetry';
 import { type OrthancClient, OrthancError } from '../orthanc';
 import type { TicketRecord, TicketService } from '../tickets/tickets';
 import { type AuditSink, logAudit } from './audit';
+import { rewriteLinks } from './links';
 import { ORTHANC_ROOT, parseDicomwebPath, type Target } from './paths';
 import { sanitizeQido } from './query';
 
@@ -144,6 +145,7 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 					delete headers.range; // a zip is generated whole
 				} else {
 					upstreamPath = target.orthancPath;
+					if (carriesLinks(target)) delete headers.range; // rewritten whole
 					if (target.kind === 'qido') {
 						const query = sanitizeQido(new URL(request.url).searchParams);
 						if (!query.ok) return fail(400, 'dicomweb.bad-query');
@@ -191,6 +193,38 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 
 				set.headers.set('cache-control', 'private, no-store');
 				set.headers.set('x-content-type-options', 'nosniff');
+				if (carriesLinks(target) && upstream.status === 200) {
+					// Never stream a link-carrying answer that was not rewritten.
+					if (
+						!upstream.body ||
+						!/json/i.test(upstream.headers.get('content-type') ?? '')
+					) {
+						await upstream.body?.cancel().catch(() => undefined);
+						done(502, 0, 'error', auditPath);
+						return fail(502, 'dicomweb.upstream');
+					}
+					// Metadata only (bounded): its retrieve links leave Orthanc's origin.
+					const text = await readLimited(upstream);
+					let json: unknown;
+					try {
+						json = text === undefined ? undefined : JSON.parse(text);
+					} catch {
+						json = undefined;
+					}
+					if (json === undefined || !rewriteLinks(json)) {
+						done(502, 0, 'error', auditPath);
+						return fail(502, 'dicomweb.upstream');
+					}
+					const body = JSON.stringify(json);
+					done(200, Buffer.byteLength(body), 'complete', auditPath);
+					return reply(200, body, {
+						headers: {
+							'content-type':
+								upstream.headers.get('content-type') ??
+								'application/dicom+json',
+						},
+					});
+				}
 				for (const name of PASSED) {
 					const value = upstream.headers.get(name);
 					if (value) set.headers.set(name, value);
@@ -234,6 +268,14 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 		}),
 	);
 };
+
+/** Targets whose JSON answer holds retrieve links: searches and metadata. */
+function carriesLinks(target: Target): boolean {
+	return (
+		target.kind === 'qido' ||
+		(target.kind === 'wado' && target.orthancPath.endsWith('/metadata'))
+	);
+}
 
 /** The audit path: rebuilt from the parsed target, never the request's text. */
 function pathOf(target: Target): string {
@@ -377,6 +419,10 @@ async function searchTicketStudies(ctx: SearchContext) {
 			return ctx.fail(502, 'dicomweb.upstream');
 		}
 		merged.push(...items);
+	}
+	if (!rewriteLinks(merged)) {
+		ctx.done(502, 0);
+		return ctx.fail(502, 'dicomweb.upstream');
 	}
 	const page = merged.slice(
 		query.offset,
