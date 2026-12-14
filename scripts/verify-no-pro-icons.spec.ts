@@ -40,6 +40,12 @@ beforeEach(() => {
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+describe('this repository', () => {
+	test('passes its own guard', () => {
+		expect(verify(join(import.meta.dir, '..'))).toEqual([]);
+	});
+});
+
 describe('verify', () => {
 	test('a clean tree passes', () => {
 		git('add', '.');
@@ -73,6 +79,12 @@ describe('verify', () => {
 		mkdirSync(join(root, 'docs/sprites'));
 		writeFileSync(join(root, 'docs/sprites/duotone.svg'), '<svg/>');
 		expect(verify(root).some((x) => x.reason.includes('file name'))).toBe(true);
+	});
+
+	test('a plain light.css is not a Pro file', () => {
+		writeFileSync(join(root, 'docs/light.css'), 'a{}');
+		git('add', '.');
+		expect(verify(root)).toEqual([]);
 	});
 
 	test('a built Storybook is scanned', () => {

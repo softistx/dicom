@@ -58,8 +58,14 @@ runs:
           echo "@softistx:registry=https://registry.npmjs.org/"
           echo "//registry.npmjs.org/:_authToken=${NPM_READ_TOKEN}"
         } > "$GITHUB_WORKSPACE/.npmrc"
+        chmod 600 "$GITHUB_WORKSPACE/.npmrc"
     - name: Install dependencies
       # Every scope, @softistx/* included, installs from npmjs; the siblings
       # are workspace links.
       run: bun i --frozen-lockfile
       shell: bash
+    # The token file never outlives the install, whatever the runner.
+    - name: Remove the registry auth file
+      if: always() && inputs.npm-token != ''
+      shell: bash
+      run: rm -f "$GITHUB_WORKSPACE/.npmrc"

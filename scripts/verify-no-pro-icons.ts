@@ -1,6 +1,6 @@
 /**
  * Fails when Font Awesome Pro material lands in this public repository: a Pro
- * licence header, a `@fortawesome/pro-*` or `@awesome.me` kit reference, or a
+ * licence header, a Pro npm package or kit reference, or a
  * Pro-only sprite / font file name. It looks in every git-tracked file, in the
  * contents of each public package's `npm pack --dry-run`, in `docs/` and in a
  * built Storybook (`storybook-static`) when one exists.
@@ -28,11 +28,19 @@ const CONTENT_RULES: { reason: string; re: RegExp }[] = [
 ];
 
 // Styles that exist in Pro only: light, thin, duotone, sharp (not solid,
-// regular or brands, which Free ships).
-const PRO_FILE =
-	/(^|[/\\])(fa-)?(light|thin|duotone|sharp[\w-]*)(-\d+)?(\.min)?\.(svg|css|woff2?|ttf|otf)$/i;
-const PRO_SPRITE_DIR =
-	/(^|[/\\])sprites?[/\\](light|thin|duotone|sharp[\w-]*)\.svg$/i;
+// regular or brands, which Free ships). A bare `light.css` is not Font
+// Awesome, so the name rule needs a Font Awesome context: an `fa-` prefix or a
+// sprites/webfonts/svgs folder. A Pro "solid" sprite shares its name with
+// Free's, so it is caught by its banner or package reference only.
+const STYLE = '(light|thin|duotone|sharp[\\w-]*)';
+const PRO_FILE = new RegExp(
+	`(^|[/\\\\])fa-${STYLE}(-\\d+)?(\\.min)?\\.(svg|css|woff2?|ttf|otf)$`,
+	'i',
+);
+const PRO_SPRITE_DIR = new RegExp(
+	`(^|[/\\\\])(sprites?|webfonts?|svgs)[/\\\\](.*[/\\\\])?${STYLE}(-\\d+)?(\\.min)?\\.(svg|woff2?|ttf|otf)$`,
+	'i',
+);
 
 export function scanFile(root: string, rel: string, where: string): Finding[] {
 	const found: Finding[] = [];
