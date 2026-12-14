@@ -2,7 +2,8 @@
 # not in a .npmrc. No token is ever written in this file.
 #
 # The public @softistx packages install from npmjs without a token. The
-# restricted ones (the viewer's peer @softistx/material, from slice 13) need a
-# read token: an org secret in CI, the developer's own ~/.npmrc locally.
+# restricted ones (the viewer's peer @softistx/material) need a read token:
+# `NPM_SOFTISTX_READ_TOKEN` from the environment (an org secret in CI, the
+# developer's shell locally), expanded by Bun at install time.
 [install.scopes]
-"@softistx" = { url = "https://registry.npmjs.org" }
+"@softistx" = { url = "https://registry.npmjs.org", token = "$NPM_SOFTISTX_READ_TOKEN" }

@@ -8,7 +8,14 @@
 	},
 	"files": {
 		"ignoreUnknown": false,
-		"includes": ["**", "!**/dist", "!**/generated", "!!.claude/worktrees"]
+		"includes": [
+			"**",
+			"!**/dist",
+			"!**/generated",
+			"!!.claude/worktrees",
+			"!docs/prototype",
+			"!**/storybook-static"
+		]
 	},
 	"formatter": {
 		"enabled": true,

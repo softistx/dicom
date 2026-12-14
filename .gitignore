@@ -18,3 +18,5 @@ coverage
 .env
 .env.local
 .env.*.local
+
+storybook-static
