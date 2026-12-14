@@ -13,7 +13,7 @@ What a consuming app gets from `softistx/dicom`, in order. No dates. The plan be
 - `@softistx/dicom` server helpers: a DICOMweb proxy for your BFF route, ticket client, worklist publishing.
 - Faster first images: HTJ2K transcoding for progressive display.
 - Import of prior studies from a CD or a zip, with a summary for your identity check before anything is stored.
-- Radiation dose read from RDSR reports and published as `dicom:dose-report` events.
+- Radiation dose read from RDSR reports and published as `dicom-dose-report` events.
 - A deploy fragment to add the imaging services to your stack, with resource limits.
 - `@softistx/dicom-viewer`, a lazy-loaded React viewer on Cornerstone3D themed by `@softistx/material`: stack scroll and cine, windowing presets, zoom and pan, measurements, MPR, comparison with priors, key images and a read-only mode.
 
