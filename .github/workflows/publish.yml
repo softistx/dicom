@@ -55,8 +55,11 @@ jobs:
         run: bun run build
       - name: No Font Awesome Pro assets
         run: bun run verify:no-pro-icons
+      # `bun publish --dry-run` checks the registry login too, so it needs the token.
       - name: Dry run
         run: bun run publish:dry-run
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
       # `scripts/publish.ts` hands `bun publish` a throwaway bunfig holding
       # $NPM_TOKEN (the softistx org secret; no `environment:`).
       - name: Publish to npmjs
