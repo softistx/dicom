@@ -9,6 +9,8 @@ The Bun gateway in front of Orthanc (slice 2 of [docs/plan.md](../../docs/plan.m
 | `GET /live` | none | 200 while the process is up (the container's probe) |
 | `GET /health` | none, internal network | readiness: one entry per dependency (`orthanc`, `redis`, `s3`), 503 when one is down |
 | `GET /metrics` | none, internal network | Prometheus text: request counts and durations by route template and status class, `dicom_dependency_up` per dependency |
+| `PUT /v1/worklist/{accessionNumber}` | machine token, scope `dicom:worklist` | publishes or replaces a Modality Worklist entry (idempotent), `{ studyInstanceUid }` |
+| `DELETE /v1/worklist/{accessionNumber}` | machine token, scope `dicom:worklist` | removes it (204, also when already gone); `?organizationId=` is required (400 without it), another organisation's entry is a 409 |
 | `GET /v1/machine/self` | machine token | who the token stands for: `clientId`, `tenant`, `scopes` |
 
 `/health` and `/metrics` are never published outside the stack. Every `/v1` route needs a Clavix **machine** token (`client_credentials`) of the configured issuer whose `aud` contains `CLAVIX_AUDIENCE`; a person's token is refused (403 `not_machine`). Routes then require their scope (`dicom:tickets`, `dicom:worklist`, `dicom:import`) with `machineScope(SCOPES.…)` from `src/auth.ts`. Sender-constrained (DPoP) tokens are refused until the consuming app asks for them.
@@ -25,6 +27,8 @@ Read once at start-up; a missing or malformed value stops the process (exit 78) 
 | `REDIS_URL` | `redis://` or `rediss://` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | the object store |
 | `CLAVIX_ISSUER`, `CLAVIX_AUDIENCE` | the issuer of accepted machine tokens and this resource's identifier |
+| `WORKLIST_DIR` | the folder Orthanc's Worklists plugin reads, default `/var/lib/orthanc/worklists` (the shared `orthanc-worklists` volume, writable by uid 1000) |
+| `DICOM_UID_ROOT` | UID root of generated study UIDs, at most 40 characters, default `2.25` (UUID-derived, no registered root needed) |
 | `HEALTH_TIMEOUT_MS` | per-dependency check timeout, default 2000 |
 
 ## Run
@@ -35,3 +39,12 @@ docker build -f apps/dicom-server/Dockerfile -t dicom-server .
 ```
 
 Logs and spans go through `@softistx/telemetry` as JSON lines on stdout; they carry identifiers (route template, status), never image data or patient names.
+
+## Worklist
+
+Orthanc's Worklists plugin answers a modality's C-FIND from `.wl` files and has no REST route to add one, so dicom-server writes them to the shared folder (`src/worklist.ts`, `src/dicom-file.ts`): a temporary name then a rename, so Orthanc never reads half a file. A `.json` sidecar keeps the organisation and the study instance UID.
+
+- The accession number is a DICOM SH of at most 16 printable ASCII characters (no backslash); anything else is a 400 `worklist.invalid-accession`. A body that is not valid is a 400 `worklist.invalid` naming the refused fields (never their values).
+- Publishing the same accession number again replaces the entry and keeps its study UID. `scheduledStart` is the local wall-clock time of the modality's site, taken as written.
+- `worklist.conflict` (409): the accession number belongs to another organisation, or a different `studyInstanceUid` is given for an existing entry.
+- A folder that cannot be written is a 503 `worklist.unavailable`.

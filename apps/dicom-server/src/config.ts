@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_UID_ROOT, isUidRoot } from './uid';
 
 /**
  * Everything dicom-server reads from its environment, parsed once at start-up.
@@ -36,6 +37,10 @@ const shape = z.object({
 	CLAVIX_ISSUER: url(['https:', 'http:']),
 	/** The dicom-server resource identifier at Clavix: a token's `aud` must contain it. */
 	CLAVIX_AUDIENCE: z.string().min(1),
+	/** The folder Orthanc's Worklists plugin reads (the shared `orthanc-worklists` volume). */
+	WORKLIST_DIR: z.string().min(1).default('/var/lib/orthanc/worklists'),
+	/** The instance's DICOM UID root for generated study UIDs; `2.25` needs no registered root. */
+	DICOM_UID_ROOT: z.string().refine(isUidRoot).default(DEFAULT_UID_ROOT),
 	HEALTH_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(2000),
 });
 
@@ -57,6 +62,7 @@ export interface Config {
 		readonly secretAccessKey: string;
 	};
 	readonly clavix: { readonly issuer: string; readonly audience: string };
+	readonly worklist: { readonly directory: string; readonly uidRoot: string };
 	readonly healthTimeoutMs: number;
 }
 
@@ -106,6 +112,7 @@ export function loadConfig(source: Source = process.env): Config {
 			secretAccessKey: env.S3_SECRET_KEY,
 		},
 		clavix: { issuer: env.CLAVIX_ISSUER, audience: env.CLAVIX_AUDIENCE },
+		worklist: { directory: env.WORKLIST_DIR, uidRoot: env.DICOM_UID_ROOT },
 		healthTimeoutMs: env.HEALTH_TIMEOUT_MS,
 	};
 }

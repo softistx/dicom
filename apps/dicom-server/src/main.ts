@@ -13,6 +13,7 @@ import { ConfigError, loadConfig } from './config';
 import { createMetrics } from './metrics';
 import { createOrthancClient } from './orthanc';
 import { createTicketService, redisTicketStore } from './tickets/tickets';
+import { createWorklistStore } from './worklist';
 
 /** The DICOMweb gateway in front of Orthanc (slice 2: its foundation; the routes come with the next slices). */
 
@@ -70,6 +71,10 @@ const app = createApp({
 	metrics: createMetrics(),
 	tickets: createTicketService({ store: redisTicketStore(redis) }),
 	healthTimeoutMs: config.healthTimeoutMs,
+	worklist: createWorklistStore({
+		directory: config.worklist.directory,
+		uidRoot: config.worklist.uidRoot,
+	}),
 	checks: {
 		orthanc: () => orthanc.ping({ timeoutMs: config.healthTimeoutMs }),
 		redis: async () => {
