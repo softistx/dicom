@@ -2,7 +2,7 @@
 
 Server helpers for DICOM imaging in the house stack: study tickets, the worklist helper and the typed "images received" consumer. Part of [softistx/dicom](https://github.com/softistx/dicom).
 
-Status: scaffold, nothing is published yet. See the [plan](../../docs/plan.md).
+Status: pre-release, nothing is published yet. See the [plan](../../docs/plan.md).
 
 ## Tickets
 
@@ -25,3 +25,35 @@ await dicom.revokeTicket(ticketId); // idempotent
 ```
 
 A refusal throws `DicomError` with the server's `code` (`ticket.request`, `ticket.ttl`, ...) and `status`; a request that breaks the limits is refused before it is sent.
+
+## Worklist
+
+```ts
+import {
+	cancelWorklistItem,
+	DicomServerError,
+	publishWorklistItem,
+} from '@softistx/dicom';
+
+const server = {
+	baseUrl: 'http://dicom-server:3000',
+	token: () => getMachineToken(), // a Clavix machine token, scope `dicom:worklist`
+};
+
+const { studyInstanceUid } = await publishWorklistItem(server, {
+	organizationId: 'org-1',
+	accessionNumber: 'ACC-2026-0001',
+	patient: { id: 'P-1', issuer: 'hospital', familyName: 'Doe', givenName: 'Jane', birthDate: '1980-02-03', sex: 'F' },
+	procedure: { code: 'CT-CHEST', description: 'CT chest' },
+	modality: 'CT',
+	scheduledStart: '2026-12-15T09:30',
+	priority: 'routine',
+	requestingPhysician: 'Roe^Richard',
+});
+
+await cancelWorklistItem(server, 'ACC-2026-0001', { organizationId: 'org-1' });
+```
+
+- Publishing is idempotent: the same accession number again replaces the entry (one entry, the same `studyInstanceUid`).
+- An accession number must be a DICOM SH of at most 16 printable ASCII characters (no backslash, no surrounding space); `isAccessionNumber()` and `assertAccessionNumber()` check it, and both functions throw `InvalidAccessionNumberError` before any call.
+- A refusal is a `DicomServerError` with the server's stable `code`, for example `worklist.conflict` (the number belongs to another organisation, or another study UID is given).

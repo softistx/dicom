@@ -61,3 +61,16 @@ describe('loadConfig', () => {
 		expect(() => loadConfig({ ...valid, PORT: '70000' })).toThrow(/PORT/);
 	});
 });
+
+describe('worklist settings', () => {
+	it('defaults the folder and the UID root, and refuses a bad root', () => {
+		const config = loadConfig(valid);
+		expect(config.worklist).toEqual({
+			directory: '/var/lib/orthanc/worklists',
+			uidRoot: '2.25',
+		});
+		expect(() => loadConfig({ ...valid, DICOM_UID_ROOT: 'not-a-uid' })).toThrow(
+			/DICOM_UID_ROOT/,
+		);
+	});
+});
