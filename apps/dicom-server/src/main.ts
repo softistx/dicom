@@ -156,7 +156,6 @@ const app = createApp({
 	},
 });
 
-
 // "Images received" events: follows Orthanc's change feed from its saved position.
 const studyEvents = createFollower({
 	orthanc,
