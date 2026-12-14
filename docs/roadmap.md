@@ -5,16 +5,16 @@ What a consuming app gets from `softistx/dicom`, in order. No dates. The plan be
 ## Now
 
 - A hardened Orthanc image that receives images from your modalities and stores them in your own S3-compatible bucket, reachable only inside your stack.
-- `dicom-server`, a gateway in front of it: DICOMweb reads gated by short per-study tickets your API issues, audit of every read, `/health` and metrics.
+- `dicom-server`, a gateway in front of it: DICOMweb reads gated by short opaque per-study tickets that `dicom-server` issues to your API (revocable), audit of every relayed call, `/health` and metrics.
 
 ## Next
 
 - A Modality Worklist API, so your devices show the patient and the exam, and accession-number helpers to match the images back to the order.
-- "Images received" events on a Redis queue, with a typed consumer in `@softistx/dicom`.
-- `@softistx/dicom` server helpers: a DICOMweb proxy for your BFF route, ticket signing, worklist publishing.
+- "Images received" events (`dicom:study-received`) on a Redis queue, with a typed consumer in `@softistx/dicom`.
+- `@softistx/dicom` server helpers: a DICOMweb proxy for your BFF route, ticket client, worklist publishing.
 - Faster first images: HTJ2K transcoding for progressive display.
 - Import of prior studies from a CD or a zip, with a summary for your identity check before anything is stored.
-- Radiation dose read from RDSR reports and attached to the study.
+- Radiation dose read from RDSR reports and published as `dicom:dose-report` events.
 - A deploy fragment to add the imaging services to your stack, with resource limits.
 - `@softistx/dicom-viewer`, a lazy-loaded React viewer on Cornerstone3D themed by `@softistx/material`: stack scroll and cine, windowing presets, zoom and pan, measurements, MPR, comparison with priors, key images and a read-only mode.
 
