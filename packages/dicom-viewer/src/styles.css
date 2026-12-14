@@ -178,7 +178,7 @@
 	padding: 0 0.875rem;
 	border: 0;
 	border-radius: 999px;
-	background: var(--dv-tint);
+	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
 	color: var(--dv-primary-text);
 	font: inherit;
 	font-weight: 500;
@@ -187,7 +187,7 @@
 }
 
 .dv-btn:hover {
-	background: color-mix(in oklab, var(--dv-primary) 20%, var(--dv-bg));
+	background: color-mix(in oklab, var(--dv-primary) 32%, var(--dv-bg));
 }
 
 .dv-btn--filled {
@@ -587,7 +587,7 @@
 	padding: 0 0.375rem;
 	line-height: 1.25rem;
 	border-radius: 999px;
-	background: var(--dv-tint);
+	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
 	color: var(--dv-primary-text);
 	font-size: 0.75rem;
 	font-variant-numeric: tabular-nums;
