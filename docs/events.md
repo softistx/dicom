@@ -15,6 +15,8 @@ consumeStudyReceived(queue, async (event) => {
 
 Payload: `{ eventId, organizationId | null, studyInstanceUid, accessionNumber | null, update, source: 'modality' | 'import', importId | null, dicomPatient: { id, name, birthDate, sex }, modalities, studyDate, description, seriesCount, instanceCount, receivedAt }`.
 
+An `import` event whose study UID collided with another patient's study carries the new, remapped `studyInstanceUid`; the import's status gives the original one.
+
 - **When.** Once a study has been quiet for `STUDY_QUIET_SECONDS` (default 60; the compose file passes it to Orthanc's stable age). Instances that arrive later give a new event with `update: true`.
 - **Which organisation.** From the worklist entry matched by accession number, else from the sending AE title in `AE_ORGANIZATIONS`, else `null`. An event with `null` cannot be attributed: add the AE title to the mapping ([deploy guide](./deploy.md)).
 - **At least once.** Deduplicate on `eventId` (a hash of the study and its content), so a replay after a restart is a no-op. The follower keeps its position and each study's last emission in Redis; markers expire after `EVENTS_RETENTION_DAYS` (default 90).

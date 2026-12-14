@@ -61,6 +61,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   `{ studyInstanceUid }` (generated under the instance's UID root when not given).
   `DELETE /v1/worklist/{accessionNumber}` removes it.
 - Accession numbers belong to the consuming app; `@softistx/dicom` validates them (DICOM SH, at most 16 characters).
+- Errors: `409 worklist.conflict` (the accession number belongs to another organisation, or another `studyInstanceUid` for an existing entry), `409 worklist.study-conflict` (the `studyInstanceUid` exists for another patient id).
 
 **"Images received" event**
 
@@ -104,7 +105,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   study UID under another patient id, commit stores the study under new Study, Series and SOP UIDs (under
   `DICOM_UID_ROOT`, the same for every instance of the import and for a retry) and keeps the originals in Original
   Attributes Sequence; `studyInstanceUid` is then the new UID and `originalStudyInstanceUid` the one it came with, in
-  the commit answer, the import status and the event. Studies not chosen are discarded. A commit that failed part-way
+  the commit answer and the import status (the event carries the new UID only). Studies not chosen are discarded. A commit that failed part-way
   can be sent again; a committed import answers the same result.
 - `DELETE /v1/imports/{importId}` aborts and removes every file. An import not committed is purged 24 h after its
   creation (`IMPORT_RETENTION_SECONDS`), whatever its state.
