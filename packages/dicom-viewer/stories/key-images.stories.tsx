@@ -31,7 +31,11 @@ function Thumbnail({ keyImage }: { keyImage: KeyImage }) {
 					style={{ width: '6rem', borderRadius: '0.5rem' }}
 				/>
 			) : null}
-			<figcaption data-testid="key-image-refs" style={{ fontSize: '0.75rem' }}>
+			<figcaption
+				data-testid="key-image-refs"
+				title={`W ${keyImage.windowWidth} L ${keyImage.windowCenter}, ${keyImage.image.type}`}
+				style={{ fontSize: '0.75rem' }}
+			>
 				frame {keyImage.frame}, W {keyImage.windowWidth} L{' '}
 				{keyImage.windowCenter}, {keyImage.image.type}
 			</figcaption>
@@ -75,14 +79,28 @@ export const HostReceivesKeyImages: Story = {
 						/>
 					</Suspense>
 				</div>
-				<div style={{ display: 'flex', gap: '0.75rem', minHeight: '2rem' }}>
+				<section
+					aria-label="Key images"
+					style={{
+						display: 'flex',
+						flexWrap: 'wrap',
+						alignItems: 'start',
+						gap: '0.75rem',
+						padding: '0.75rem',
+						minHeight: '2rem',
+						border:
+							'1px solid color-mix(in oklab, currentColor 15%, transparent)',
+						borderRadius: '0.75rem',
+					}}
+				>
+					<strong>Key images ({received.length})</strong>
 					{received.map((keyImage, at) => (
 						<Thumbnail
 							key={`${keyImage.sopInstanceUid}-${at}`}
 							keyImage={keyImage}
 						/>
 					))}
-				</div>
+				</section>
 			</div>
 		);
 	},
