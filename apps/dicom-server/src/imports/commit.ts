@@ -22,6 +22,9 @@ const commitRequest = z.object({
 	}),
 });
 
+/** One store of an instance in Orthanc may take this long (large instances over a slow disk). */
+const POST_TIMEOUT_MS = 10 * 60 * 1000;
+
 /** A `committing` import that has not moved for this long was left by a crash. */
 export const STALE_COMMIT_MS = 15 * 60 * 1000;
 
@@ -44,8 +47,6 @@ async function readManifest(
  * stored are recognised by Orthanc as already stored when the commit is
  * retried, and the event is emitted once whatever the number of tries.
  */
-const POST_TIMEOUT_MS = 10 * 60 * 1000;
-
 export async function commitImport(
 	context: ImportContext,
 	importId: string,

@@ -11,7 +11,8 @@
  * the same Redis, with instances stored while none was running.
  *
  * Own compose project (`dicom-e2e-ev`), own ports and random credentials. The
- * project is stopped at the end, its volumes kept.
+ * project's volumes are dropped at the start of a run (a clean study count) and
+ * kept when it ends.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
@@ -151,6 +152,9 @@ function startFollower(aeOrganizations: Record<string, string>) {
 
 beforeAll(async () => {
 	emptyWorklistDir = await mkdtemp(join(tmpdir(), 'dicom-e2e-ev-'));
+	// A clean start: the previous run's study would otherwise count in this one.
+	// Only this spec's own project volumes are dropped (`dicom-e2e-ev`).
+	await run(compose('down', '-v'), { allowFail: true });
 	await run(compose('up', '-d', '--build', 'orthanc', 'modality', 'redis'));
 	await waitFor(
 		'orthanc to be healthy',
