@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createLogger } from '@softistx/telemetry';
 import { z } from 'zod';
 // The accession-number rule is the one `@softistx/dicom` ships to the consuming app.
 import {
@@ -22,8 +23,35 @@ import { generateStudyUid, isUid } from './uid';
  */
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real calendar date, not only the right shape. */
+function isCalendarDate(y: number, m: number, d: number): boolean {
+	const date = new Date(Date.UTC(y, m - 1, d));
+	return (
+		date.getUTCFullYear() === y &&
+		date.getUTCMonth() === m - 1 &&
+		date.getUTCDate() === d
+	);
+}
+function validDate(value: string): boolean {
+	const [y, m, d] = value.split('-').map(Number);
+	return isCalendarDate(y ?? 0, m ?? 0, d ?? 0);
+}
+function validStart(value: string): boolean {
+	const m = START.exec(value);
+	if (!m) return false;
+	const [y, mo, d, h, mi, s] = m.slice(1).map((v) => Number(v ?? 0));
+	return (
+		isCalendarDate(y ?? 0, mo ?? 0, d ?? 0) &&
+		(h ?? 0) < 24 &&
+		(mi ?? 0) < 60 &&
+		(s ?? 0) < 60
+	);
+}
+
 const START =
 	/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+const log = createLogger('dicom-server.worklist');
 const text = (max: number) => z.string().min(1).max(max).refine(noBackslash);
 // A backslash separates values in DICOM and control characters are not text.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
@@ -42,13 +70,13 @@ export const worklistBody = z.strictObject({
 		issuer: text(64),
 		familyName: name(64),
 		givenName: name(64),
-		birthDate: z.string().regex(DATE),
+		birthDate: z.string().regex(DATE).refine(validDate),
 		sex: z.enum(['M', 'F', 'O']),
 	}),
 	procedure: z.strictObject({ code: text(16), description: text(64) }),
 	modality: z.string().regex(/^[A-Z]{2}$/),
 	stationAeTitle: z.string().min(1).max(16).refine(isPlainDicomText).optional(),
-	scheduledStart: z.string().regex(START),
+	scheduledStart: z.string().regex(START).refine(validStart),
 	priority: z.enum(['routine', 'urgent', 'stat']),
 	// A DICOM person name as the app has it (`Family^Given`); `=` would start another representation.
 	requestingPhysician: text(64).refine((value) => !value.includes('=')),
@@ -214,7 +242,7 @@ export function createWorklistStore(options: {
 				const key = fileKey(accessionNumber);
 				const existing = await readSidecar(key);
 				if (!existing) return false;
-				if (organizationId && existing.organizationId !== organizationId) {
+				if (existing.organizationId !== organizationId) {
 					throw new WorklistConflictError(
 						'The accession number belongs to another organization',
 					);
@@ -242,6 +270,10 @@ function failure(error: unknown): Answer {
 	if (error instanceof WorklistConflictError) {
 		return refuse(409, 'worklist.conflict', error.message);
 	}
+	// The system error code only (EACCES, ENOSPC...), never a path or a value.
+	log.error('worklist write failed', {
+		code: (error as { code?: unknown } | null)?.code ?? 'unknown',
+	});
 	return refuse(503, 'worklist.unavailable', 'The worklist cannot be written');
 }
 
@@ -298,6 +330,13 @@ export async function deleteWorklist(
 			400,
 			'worklist.invalid-accession',
 			'The accession number is not a DICOM SH of at most 16 characters',
+		);
+	}
+	if (!organizationId) {
+		return refuse(
+			400,
+			'worklist.invalid',
+			'organizationId is required to cancel an entry',
 		);
 	}
 	try {

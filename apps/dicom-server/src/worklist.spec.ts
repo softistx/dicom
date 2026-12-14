@@ -135,7 +135,32 @@ describe('the worklist routes', () => {
 		await cancelWorklistItem(options, 'ACC-0001', { organizationId: 'org-1' });
 		expect(await readdir(directory)).toEqual([]);
 		// Already gone: still a success.
-		await cancelWorklistItem(options, 'ACC-0001');
+		await cancelWorklistItem(options, 'ACC-0001', { organizationId: 'org-1' });
+	});
+
+	it('refuses impossible dates and a cancel without an organisation', async () => {
+		const server = await client();
+		const headers = {
+			authorization: `Bearer ${server.options.token}`,
+			'content-type': 'application/json',
+		};
+		for (const patch of [
+			{ patient: { ...item.patient, birthDate: '1980-13-45' } },
+			{ scheduledStart: '2026-99-99T99:99' },
+			{ scheduledStart: '2026-12-15T24:00' },
+		]) {
+			const response = await server.app.request('/v1/worklist/ACC-0001', {
+				method: 'PUT',
+				headers,
+				body: JSON.stringify({ ...item, ...patch }),
+			});
+			expect(response.status).toBe(400);
+		}
+		const del = await server.app.request('/v1/worklist/ACC-0001', {
+			method: 'DELETE',
+			headers,
+		});
+		expect(del.status).toBe(400);
 	});
 
 	it('keeps the given study UID, and generates one under a custom root', async () => {
@@ -204,9 +229,9 @@ describe('the worklist routes', () => {
 			await expect(
 				publishWorklistItem(options, { ...item, accessionNumber: bad }),
 			).rejects.toBeInstanceOf(InvalidAccessionNumberError);
-			await expect(cancelWorklistItem(options, bad)).rejects.toBeInstanceOf(
-				InvalidAccessionNumberError,
-			);
+			await expect(
+				cancelWorklistItem(options, bad, { organizationId: 'org-1' }),
+			).rejects.toBeInstanceOf(InvalidAccessionNumberError);
 		}
 		expect(calls).toEqual([]);
 

@@ -113,18 +113,16 @@ export async function publishWorklistItem(
 
 /**
  * Removes a worklist entry; removing one that is already gone succeeds.
- * `organizationId` makes dicom-server refuse (`worklist.conflict`) an entry of
- * another organisation.
+ * `organizationId` is required: dicom-server refuses (`worklist.conflict`) an
+ * entry of another organisation.
  */
 export async function cancelWorklistItem(
 	options: DicomServerClientOptions,
 	accessionNumber: string,
-	cancel: { readonly organizationId?: string } = {},
+	cancel: { readonly organizationId: string },
 ): Promise<void> {
 	assertAccessionNumber(accessionNumber);
-	const query = cancel.organizationId
-		? `?organizationId=${encodeURIComponent(cancel.organizationId)}`
-		: '';
+	const query = `?organizationId=${encodeURIComponent(cancel.organizationId)}`;
 	const response = await call(
 		options,
 		'DELETE',
