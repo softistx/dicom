@@ -187,8 +187,9 @@ export function createEncoder(options: EncoderOptions): Encoder {
 					`Expected ${expected} bytes of pixels, got ${pixels.length}.`,
 				);
 			const release = await slots.acquire(call.signal);
-			const directory = await mkdtemp(join(options.tmpDir, 'htj2k-'));
+			let directory: string | undefined;
 			try {
+				directory = await mkdtemp(join(options.tmpDir, 'htj2k-'));
 				const input = join(directory, 'frame.yuv');
 				const output = join(directory, 'frame.j2c');
 				await Bun.write(input, toPlanar(pixels, geometry));
@@ -244,7 +245,7 @@ export function createEncoder(options: EncoderOptions): Encoder {
 				return stream;
 			} finally {
 				release();
-				await rm(directory, { recursive: true, force: true });
+				if (directory) await rm(directory, { recursive: true, force: true });
 			}
 		},
 	};

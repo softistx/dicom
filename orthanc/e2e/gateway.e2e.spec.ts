@@ -20,6 +20,7 @@ import { createApp } from '../../apps/dicom-server/src/app';
 import type { AuditEntry } from '../../apps/dicom-server/src/dicomweb/audit';
 import { createEncoder } from '../../apps/dicom-server/src/htj2k/encoder';
 import { createHtj2kServer } from '../../apps/dicom-server/src/htj2k/serve';
+import type { ObjectStore } from '../../apps/dicom-server/src/htj2k/store';
 import { s3Objects } from '../../apps/dicom-server/src/htj2k/testing';
 import { createTranscoder } from '../../apps/dicom-server/src/htj2k/transcode';
 import { createMetrics } from '../../apps/dicom-server/src/metrics';
@@ -108,13 +109,21 @@ async function waitFor(
 }
 
 // Frames transcoded to HTJ2K land in the stack's own MinIO bucket, through @softistx/s3.
-const objects = s3Objects({
+const bucketObjects = s3Objects({
 	bucket: 'dicom',
 	endpoint: 'http://127.0.0.1:19100',
 	region: 'us-east-1',
 	accessKeyId: 'e2e-minio',
 	secretAccessKey: minioPassword,
 });
+// A fresh key namespace per run, so objects a previous run left in the stack's MinIO never leak in.
+const runPrefix = `e2e-${Date.now()}/`;
+const objects: ObjectStore = {
+	put: (key, body, options) =>
+		bucketObjects.put(runPrefix + key, body, options),
+	bytes: (key) => bucketObjects.bytes(runPrefix + key),
+	exists: (key) => bucketObjects.exists(runPrefix + key),
+};
 const metrics = createMetrics();
 const orthanc = createOrthancClient({
 	url: orthancUrl,

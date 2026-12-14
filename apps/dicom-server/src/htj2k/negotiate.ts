@@ -102,5 +102,6 @@ export function parseFrameRequest(
 	const frames = list.split(',').map(Number);
 	if (!frames.every((frame) => Number.isInteger(frame) && frame >= 1))
 		return undefined;
+	if (new Set(frames).size !== frames.length) return undefined;
 	return { study, series, instance, frames };
 }

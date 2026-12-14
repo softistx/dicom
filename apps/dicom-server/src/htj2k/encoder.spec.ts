@@ -91,6 +91,19 @@ describe('createEncoder', () => {
 		expect(await readdir(work)).toEqual([]);
 	});
 
+	it('frees its slot when the temporary directory cannot be made', async () => {
+		const bin = await script('ok2', `${OUT}\nprintf '\\377\\117abcd' > "$out"`);
+		const broken = createEncoder({
+			...options(bin),
+			concurrency: 1,
+			tmpDir: join(work, 'missing', 'dir'),
+		});
+		for (let i = 0; i < 2; i++)
+			await expect(
+				broken.encode(new Uint8Array(16), gray),
+			).rejects.toBeDefined();
+	});
+
 	it('refuses pixels of the wrong length without running anything', async () => {
 		const bin = await script('never', 'exit 1');
 		await expect(

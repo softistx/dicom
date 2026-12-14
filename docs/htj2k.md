@@ -34,5 +34,5 @@ On `/metrics`: `dicom_htj2k_jobs_total{outcome="done|failed"}`, `dicom_htj2k_fra
 ## Troubleshooting
 
 - **A viewer gets the original frames.** The study was not transcoded yet (check `dicom_htj2k_jobs_queued`), the request had a `Range` header, or the instance is listed as skipped in the manifest.
-- **Jobs fail with `timeout`.** Raise `HTJ2K_FRAME_TIMEOUT_MS` or `HTJ2K_CPU_SECONDS` for very large frames.
-- **Jobs fail with `failed`.** The encoder was killed by `HTJ2K_MEMORY_MB`; raise it.
+- **Jobs fail and retry with `timeout`, or Orthanc errors.** A timeout or an Orthanc 5xx fails the job, which is retried (never skipped for good). Raise `HTJ2K_FRAME_TIMEOUT_MS` or `HTJ2K_CPU_SECONDS` for very large frames.
+- **An instance is skipped with `encode-failed`.** The encoder refused its pixels (or was killed by `HTJ2K_MEMORY_MB`; raise it).

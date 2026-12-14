@@ -41,6 +41,10 @@ describe('htj2kRequest', () => {
 describe('parseFrameRequest', () => {
 	const base =
 		'/dicom-web/studies/1.2.3/series/1.2.3.4/instances/1.2.3.4.5/frames';
+	it('refuses a repeated frame number', () => {
+		expect(parseFrameRequest(`${base}/1,1`)).toBeUndefined();
+	});
+
 	it('reads the frames asked, 1-based, in order', () => {
 		expect(parseFrameRequest(`${base}/3,1`)).toEqual({
 			study: '1.2.3',

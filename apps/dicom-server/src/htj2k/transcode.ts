@@ -83,7 +83,9 @@ export function createTranscoder(options: TranscoderOptions): Transcoder {
 		);
 		if (response.status !== 200) {
 			await response.body?.cancel().catch(() => undefined);
-			return undefined;
+			if (response.status === 404 || response.status === 400) return undefined;
+			// Orthanc is struggling: retry the job rather than skip the instance for good.
+			throw new Error(`Orthanc answered ${response.status} for a frame.`);
 		}
 		return new Uint8Array(await response.arrayBuffer());
 	}
@@ -118,7 +120,7 @@ export function createTranscoder(options: TranscoderOptions): Transcoder {
 			metrics?.count('dicom_htj2k_frames_total', { result: 'encoded' });
 			return true;
 		} catch (error) {
-			if (error instanceof EncodeError && error.code !== 'aborted') {
+			if (error instanceof EncodeError && error.code === 'failed') {
 				// The pixels cannot be encoded: this instance stays as stored.
 				log.warn('frame not encoded', {
 					study: ctx.study,
