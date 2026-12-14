@@ -28,7 +28,35 @@ import '@softistx/dicom-viewer/styles.css';
 - `studies`: the current study plus priors.
 - `onKeyImage`, `onMeasurementsChange`, `onError`, `readOnly`, `header`, `messages`, `className`.
 
-Scroll: mouse wheel, the slider, arrow keys, Home and End. No single printable key is bound, and never `/`.
+## Reading tools
+
+An accessible toolbar (`role="toolbar"`, one tab stop, Left/Right/Home/End move inside it, 44 px targets on a phone) holds:
+
+- Navigation: scroll, window/level, zoom, pan. The left button follows the selected tool; the wheel always scrolls, the right button zooms, the middle button pans.
+- Measures: length, angle and an elliptical ROI (mean density), and a clear button. Every change is reported through `onMeasurementsChange` as `{ kind: 'length' | 'angle' | 'roi', value, unit, stdDev?, ... }`.
+- Image: window presets in a select (CT only: lung, bone, brain, soft tissue, mediastinum, abdomen), invert and reset.
+- Cine: the play button beside the slider plays the stack at 10 images per second and wraps around.
+
+Touch: one finger follows the selected tool, two fingers pinch to zoom and drag to pan.
+
+Keyboard (only arrows, paging keys, Enter, Escape and modifier combinations; no printable key, never `/`):
+
+| Keys | Action |
+| --- | --- |
+| Up, Down, PageUp, PageDown, Home, End | scroll the stack |
+| Enter, Escape | play or pause the cine, stop it |
+| Shift + arrows | pan |
+| Alt + Up, Alt + Down | zoom |
+| Alt + Left, Alt + Right | window width |
+| Alt + Shift + Up, Alt + Shift + Down | window centre |
+
+`readOnly` keeps the viewing tools (scroll, window/level, zoom, pan, presets, invert) and hides the measures, the key image and sending; a "Read only" badge shows in the viewport on a phone.
+
+Measurements live in Cornerstone's process-wide annotation state, so they belong to the one viewer of the page and are cleared when the series changes or the viewer unmounts.
+
+## One viewer per page
+
+Mount one `DicomViewer` per page. Cornerstone3D's engine, its tool state and its image cache are process-wide, and the ticket session of a viewer is registered by its DICOMweb root, so two viewers on one page would share (and purge) one cache. Several studies go through `studies` and the priors list, not several instances.
 
 ## Theme
 
