@@ -1,0 +1,11 @@
+# Added to ../../compose.yaml by import.e2e.spec.ts (its own project). Orthanc's
+# REST port and Redis are published on the loopback so the spec can run the
+# import service in its own process against them; MinIO's port comes from
+# MINIO_API_PORT. Never used outside the e2e.
+services:
+  orthanc:
+    ports:
+      - '127.0.0.1:18043:8042'
+  redis:
+    ports:
+      - '127.0.0.1:16380:6379'

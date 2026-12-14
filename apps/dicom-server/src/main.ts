@@ -1,6 +1,5 @@
 import { clavix } from '@softistx/alxia-clavix';
 import { connectInBackground } from '@softistx/redis';
-import { bindBucket, defineBucket } from '@softistx/s3';
 import {
 	createLogger,
 	createTelemetry,
@@ -15,7 +14,14 @@ import { createOrganizationResolver } from './events/organization';
 import { bindStudyReceivedQueue } from './events/queue';
 import { redisEventsState } from './events/state';
 import { createStudyEvents } from './events/study-events';
+import { createImportService } from './imports/service';
+import {
+	redisImportLocker,
+	redisImportStore,
+	s3Quarantine,
+} from './imports/store';
 import { createMetrics } from './metrics';
+import { createObjects } from './objects';
 import { createOrthancClient } from './orthanc';
 import { createTicketService, redisTicketStore } from './tickets/tickets';
 import { createWorklistStore } from './worklist';
@@ -54,15 +60,13 @@ const redisBackground = connectInBackground(redis, {
 	onUp: () => log.info('redis is back'),
 });
 
-const objects = bindBucket(
-	defineBucket<string>({ bucket: config.s3.bucket, key: (key) => key }),
-	{
-		endpoint: config.s3.endpoint,
-		region: config.s3.region,
-		accessKeyId: config.s3.accessKeyId,
-		secretAccessKey: config.s3.secretAccessKey,
-	},
-);
+const objects = createObjects({
+	bucket: config.s3.bucket,
+	endpoint: config.s3.endpoint,
+	region: config.s3.region,
+	accessKeyId: config.s3.accessKeyId,
+	secretAccessKey: config.s3.secretAccessKey,
+});
 
 // Machine tokens only (client credentials). Sender-constrained (DPoP) tokens are
 // refused until the consuming app asks for them: no `dpop` option is given.
@@ -71,7 +75,25 @@ const verifier = clavix({
 	audience: config.clavix.audience,
 });
 
+const eventsState = redisEventsState(redis);
+const events = createStudyEvents({
+	queue: bindStudyReceivedQueue(redis),
+	state: eventsState,
+});
+
+const imports = createImportService({
+	store: redisImportStore(redis),
+	locker: redisImportLocker(redis),
+	quarantine: s3Quarantine(objects),
+	orthanc,
+	events,
+	settings: config.imports,
+	now: Date.now,
+	live: new Map(),
+});
+
 const app = createApp({
+	imports,
 	verifier,
 	metrics: createMetrics(),
 	tickets: createTicketService({ store: redisTicketStore(redis) }),
@@ -95,11 +117,8 @@ const app = createApp({
 // "Images received" events: follows Orthanc's change feed from its saved position.
 const studyEvents = createFollower({
 	orthanc,
-	state: redisEventsState(redis),
-	events: createStudyEvents({
-		queue: bindStudyReceivedQueue(redis),
-		state: redisEventsState(redis),
-	}),
+	state: eventsState,
+	events,
 	organizations: createOrganizationResolver({
 		worklistDirectory: config.worklist.directory,
 		aeOrganizations: config.aeOrganizations,
@@ -108,13 +127,24 @@ const studyEvents = createFollower({
 });
 studyEvents.start();
 
+// The 24 h purge of imports never committed, and the sweep of what a crash left.
+const sweepImports = () =>
+	imports.sweep().catch((error) => log.warn('import sweep failed', error));
+const importSweeper = setInterval(sweepImports, config.imports.sweepMs);
+void sweepImports();
+
 app
 	.onStop(async () => {
+		clearInterval(importSweeper);
 		await studyEvents.stop();
 		redisBackground.stop();
 		redis.close();
 		await telemetry.close();
 	})
-	.listen({ port: config.port });
+	// The import upload is streamed to disk under its own cap, so the server's body limit is that cap.
+	.listen({
+		port: config.port,
+		maxRequestBodySize: config.imports.maxBytes + 64 * 1024,
+	});
 
 log.info('dicom-server listening', { port: config.port });

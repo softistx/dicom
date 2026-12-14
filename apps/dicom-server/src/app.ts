@@ -3,6 +3,8 @@ import type { ClavixVerifier } from '@softistx/alxia-clavix';
 import { createLogger } from '@softistx/telemetry';
 import { machineScope, SCOPES } from './auth';
 import { type DicomwebDeps, dicomwebRoutes } from './dicomweb/routes';
+import { importContentRoute, importRoutes } from './imports/routes';
+import { disabledImports, type ImportService } from './imports/service';
 import type { Metrics } from './metrics';
 import { ticketRoutes } from './tickets/routes';
 import type { TicketService } from './tickets/tickets';
@@ -17,6 +19,8 @@ export interface AppDependencies {
 	readonly tickets: TicketService;
 	/** The DICOMweb gateway's Orthanc client and audit sink; the routes are mounted when given. */
 	readonly dicomweb?: Omit<DicomwebDeps, 'tickets'>;
+	/** The CD and zip import; its routes are mounted when given. */
+	readonly imports?: ImportService;
 	/** Readiness checks by name: `orthanc`, `redis`, `s3`. */
 	readonly checks: Readonly<Record<string, Check>>;
 	readonly healthTimeoutMs: number;
@@ -36,10 +40,12 @@ const log = createLogger('dicom-server.http');
  *   as its own failure, when this is not 200.
  * - `GET /metrics`: Prometheus text. Internal network only, never published.
  * - `/v1/dicomweb/*`: the DICOMweb gateway, behind a ticket (`Authorization: DicomTicket`).
- * - `/v1/machine/*`, `/v1/tickets`: behind a Clavix machine token (tickets: scope `dicom:tickets`).
+ * - `PUT /v1/imports/{id}/content`: the import upload, behind its own ticket (`Authorization: ImportTicket`).
+ * - `/v1/machine/*`, `/v1/tickets`, `/v1/imports`: behind a Clavix machine token (scopes `dicom:tickets`, `dicom:import`).
  */
 export function createApp(deps: AppDependencies) {
 	const { metrics } = deps;
+	const imports = deps.imports ?? disabledImports;
 	const checks = Object.fromEntries(
 		Object.entries(deps.checks).map(([name, check]) => [
 			name,
@@ -101,6 +107,9 @@ export function createApp(deps: AppDependencies) {
 						)
 					: gateway,
 			)
+			.group('/v1/imports', (upload) =>
+				upload.plugin(importContentRoute(imports)),
+			)
 			.group('/v1', (v1) =>
 				v1
 					.use(deps.verifier.bearer())
@@ -151,7 +160,8 @@ export function createApp(deps: AppDependencies) {
 							scopes: user.scopes,
 						}),
 					)
-					.plugin(ticketRoutes(deps.tickets)),
+					.plugin(ticketRoutes(deps.tickets))
+					.plugin(importRoutes(imports)),
 			)
 	);
 }

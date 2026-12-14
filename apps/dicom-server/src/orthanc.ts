@@ -89,6 +89,15 @@ export interface OrthancClient {
 		uid: string,
 		options?: { timeoutMs?: number },
 	): Promise<readonly OrthancLookupHit[]>;
+	/**
+	 * `POST /instances`: stores one DICOM file (the CD and zip import commit).
+	 * Orthanc answers with the stored instance's identifiers; an instance it
+	 * already holds is `AlreadyStored`, not an error.
+	 */
+	postInstance(
+		bytes: Uint8Array,
+		options?: { timeoutMs?: number },
+	): Promise<{ id: string; parentStudy: string; status: string }>;
 	/** `GET /system`: throws an `OrthancError` when Orthanc is unreachable or refuses the account. */
 	ping(options?: { timeoutMs?: number }): Promise<void>;
 }
@@ -262,6 +271,52 @@ export function createOrthancClient(options: OrthancOptions): OrthancClient {
 				throw statusError(response.status, '/tools/lookup');
 			}
 			return (await response.json()) as OrthancLookupHit[];
+		},
+		async postInstance(bytes, opts) {
+			let response: Response;
+			try {
+				response = await doFetch(`${base}/instances`, {
+					method: 'POST',
+					headers: {
+						authorization,
+						accept: 'application/json',
+						'content-type': 'application/dicom',
+					},
+					body: bytes as Uint8Array<ArrayBuffer>,
+					signal: AbortSignal.timeout(opts?.timeoutMs ?? options.timeoutMs),
+					redirect: 'error',
+				});
+			} catch (error) {
+				throw new OrthancError(
+					'orthanc.unreachable',
+					'Orthanc is unreachable (/instances)',
+					{ cause: error },
+				);
+			}
+			if (!response.ok) {
+				await response.body?.cancel().catch(() => undefined);
+				throw statusError(response.status, '/instances');
+			}
+			try {
+				const answer = (await response.json()) as {
+					ID?: string;
+					ParentStudy?: string;
+					Status?: string;
+				};
+				if (!answer.ID || !answer.ParentStudy)
+					throw new Error('no identifiers');
+				return {
+					id: answer.ID,
+					parentStudy: answer.ParentStudy,
+					status: answer.Status ?? 'Success',
+				};
+			} catch (error) {
+				throw new OrthancError(
+					'orthanc.bad-response',
+					'Orthanc sent an unexpected answer (/instances)',
+					{ status: response.status, cause: error },
+				);
+			}
 		},
 		getJson: (path, opts) => request('GET', path, undefined, opts?.timeoutMs),
 		postJson: (path, body, opts) =>
