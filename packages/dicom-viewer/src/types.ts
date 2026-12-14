@@ -82,6 +82,7 @@ export interface ViewerMessages {
 	noPriors: string;
 	scroll: string;
 	tools: string;
+	moreTools: string;
 	windowLevel: string;
 	zoom: string;
 	pan: string;
@@ -122,6 +123,13 @@ export interface ViewerMessages {
 	network: string;
 	decode: string;
 	empty: string;
+	/** Title of the empty state shown in the stage when a study has no series. */
+	emptyTitle: string;
+	/** What the error state says when the cause has no sentence of its own. */
+	unavailableDescription: string;
+	/** The key images tab of the study panel. */
+	keyImages: string;
+	noKeyImages: string;
 	readOnly: string;
 	viewport: string;
 	studies: string;
@@ -169,6 +177,12 @@ export interface DicomViewerProps {
 	compare?: boolean;
 	/** Host content above the viewer (patient and exam identity, the report action). */
 	header?: ReactNode;
+	/**
+	 * `'dark'` draws the viewer frame (toolbar, panel, sheets) in the dark theme, whatever
+	 * the host's theme, as a reading room. The default follows the host. The toolbar's
+	 * More menu is portaled by the host's component library and keeps the host theme.
+	 */
+	chrome?: 'dark';
 	messages?: Partial<ViewerMessages>;
 	className?: string;
 }

@@ -5,6 +5,13 @@ const config: StorybookConfig = {
 	stories: ['../stories/**/*.stories.tsx'],
 	framework: '@storybook/react-vite',
 	addons: [],
+	// The host serves the Font Awesome Free sprites (solid, regular, brands) the Icon draws from.
+	staticDirs: [
+		{
+			from: '../node_modules/@fortawesome/fontawesome-free/sprites',
+			to: '/assets/icons/sprites',
+		},
+	],
 	core: { disableTelemetry: true },
 	// These tools inject <style> elements without a nonce, which the strict CSP of the
 	// checks refuses; the story needs none of them.

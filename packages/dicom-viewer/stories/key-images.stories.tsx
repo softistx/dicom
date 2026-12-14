@@ -14,7 +14,16 @@ const studies = [
 	{ studyInstanceUid: CURRENT, label: 'Synthetic CT', current: true },
 ];
 
-function Thumbnail({ keyImage }: { keyImage: KeyImage }) {
+/** What the host received, readable by a test and invisible on screen. */
+const HIDDEN = {
+	position: 'absolute',
+	width: 1,
+	height: 1,
+	overflow: 'hidden',
+	clipPath: 'inset(50%)',
+} as const;
+
+function Received({ keyImage }: { keyImage: KeyImage }) {
 	const [url, setUrl] = useState<string>();
 	useEffect(() => {
 		const next = URL.createObjectURL(keyImage.image);
@@ -22,24 +31,14 @@ function Thumbnail({ keyImage }: { keyImage: KeyImage }) {
 		return () => URL.revokeObjectURL(next);
 	}, [keyImage.image]);
 	return (
-		<figure style={{ margin: 0, display: 'grid', gap: '0.25rem' }}>
+		<div
+			data-testid="key-image-refs"
+			data-refs={`frame ${keyImage.frame}, W ${keyImage.windowWidth} L ${keyImage.windowCenter}, ${keyImage.image.type}`}
+		>
 			{url ? (
-				<img
-					src={url}
-					alt="Marked slice"
-					data-testid="key-image"
-					style={{ width: '6rem', borderRadius: '0.5rem' }}
-				/>
+				<img src={url} alt="Marked slice" data-testid="key-image" />
 			) : null}
-			<figcaption
-				data-testid="key-image-refs"
-				title={`W ${keyImage.windowWidth} L ${keyImage.windowCenter}, ${keyImage.image.type}`}
-				style={{ fontSize: '0.75rem' }}
-			>
-				frame {keyImage.frame}, W {keyImage.windowWidth} L{' '}
-				{keyImage.windowCenter}, {keyImage.image.type}
-			</figcaption>
-		</figure>
+		</div>
 	);
 }
 
@@ -53,7 +52,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A host that receives key images and lists them, as a report would. */
+/** A host that receives key images; the viewer's own Key images tab lists them. */
 export const HostReceivesKeyImages: Story = {
 	tags: ['preview'],
 	render: (args) => {
@@ -61,46 +60,25 @@ export const HostReceivesKeyImages: Story = {
 		return (
 			<div
 				style={{
-					minHeight: '100dvh',
+					height: '100dvh',
 					padding: '0.75rem',
 					boxSizing: 'border-box',
-					display: 'grid',
-					gridTemplateRows: '46rem auto',
-					gap: '0.5rem',
 				}}
 			>
-				<div style={{ minHeight: 0, overflow: 'auto' }}>
-					<Suspense fallback={<p>Loading the viewer</p>}>
-						<DicomViewer
-							{...args}
-							onKeyImage={(keyImage) =>
-								setReceived((now) => [...now, keyImage])
-							}
-						/>
-					</Suspense>
-				</div>
-				<section
-					aria-label="Key images"
-					style={{
-						display: 'flex',
-						flexWrap: 'wrap',
-						alignItems: 'start',
-						gap: '0.75rem',
-						padding: '0.75rem',
-						minHeight: '2rem',
-						border:
-							'1px solid color-mix(in oklab, currentColor 15%, transparent)',
-						borderRadius: '0.75rem',
-					}}
-				>
-					<strong>Key images ({received.length})</strong>
+				<Suspense fallback={<p>Loading the viewer</p>}>
+					<DicomViewer
+						{...args}
+						onKeyImage={(keyImage) => setReceived((now) => [...now, keyImage])}
+					/>
+				</Suspense>
+				<div style={HIDDEN}>
 					{received.map((keyImage, at) => (
-						<Thumbnail
+						<Received
 							key={`${keyImage.sopInstanceUid}-${at}`}
 							keyImage={keyImage}
 						/>
 					))}
-				</section>
+				</div>
 			</div>
 		);
 	},

@@ -54,14 +54,51 @@ async function drag(
 	await page.mouse.up();
 }
 
-/** The preset select is the library's Select (Radix): open it, choose the option. */
-async function pickPreset(page: Page, label: string): Promise<void> {
-	await page.getByRole('combobox', { name: 'Window preset' }).click();
-	await page.getByRole('option', { name: label, exact: true }).click();
-}
-
 const tool = (page: Page, name: string) =>
 	page.getByRole('button', { name, exact: true });
+
+/** A row of the toolbar's More menu (the library's, portaled). */
+const moreItem = (page: Page, name: string | RegExp) =>
+	page.locator('[role^="menuitem"]').filter({
+		hasText: typeof name === 'string' ? new RegExp(`^\\s*${name}\\s*$`) : name,
+	});
+
+async function openMore(page: Page): Promise<void> {
+	await tool(page, 'More tools').click();
+	await page.waitForSelector('[role="menu"][data-state="open"]');
+}
+
+/** Waits for an open dialog or sheet and for every animation to end, before a capture. */
+async function settle(page: Page): Promise<void> {
+	await page.waitForSelector('[role="dialog"][data-state="open"]');
+	await page.evaluate(() =>
+		Promise.all(
+			document.getAnimations().map((animation) => animation.finished),
+		),
+	);
+}
+
+/** The preset menu: a toolbar button, or a submenu of More on a narrow bar. */
+async function pickPreset(page: Page, label: string): Promise<void> {
+	const trigger = page.getByRole('button', { name: /^Window preset/ });
+	if ((await trigger.count()) > 0) await trigger.click();
+	else {
+		await openMore(page);
+		await moreItem(page, /Window preset/).click();
+	}
+	await page.getByRole('menuitemradio', { name: label, exact: true }).click();
+}
+
+/** Clicks a tool; the ones that do not fit sit in the More menu. */
+async function press(page: Page, name: string): Promise<void> {
+	if ((await tool(page, name).count()) === 0) {
+		await openMore(page);
+		await moreItem(page, name).click();
+		await page.waitForSelector('[role="menu"]', { state: 'detached' });
+		return;
+	}
+	await tool(page, name).click();
+}
 
 const measurements = (page: Page) =>
 	page.evaluate(
@@ -75,10 +112,13 @@ const measurements = (page: Page) =>
 
 /** Draws a length and an ellipse so the captures show measurements. */
 async function drawDemo(page: Page): Promise<void> {
-	await tool(page, 'Length').click();
+	await press(page, 'Length');
 	await drag(page, [0.3, 0.35], [0.62, 0.5]);
-	await tool(page, 'Ellipse').click();
-	await drag(page, [0.4, 0.58], [0.6, 0.78]);
+	await page.waitForTimeout(400);
+	await press(page, 'Ellipse');
+	await page.waitForTimeout(400);
+	await drag(page, [0.42, 0.6], [0.56, 0.76]);
+	await page.waitForTimeout(400);
 	await tool(page, 'Scroll').click();
 	await page
 		.waitForFunction(
@@ -89,12 +129,64 @@ async function drawDemo(page: Page): Promise<void> {
 			{ timeout: 8000 },
 		)
 		.catch(async (error) => {
+			await page.screenshot({ path: '/tmp/dv-fail.png' });
+			console.error(
+				'pressed:',
+				await page
+					.locator('.dv-toolbar button[aria-pressed="true"]')
+					.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))),
+			);
 			console.error(
 				'measurements seen:',
 				JSON.stringify(await measurements(page)),
 			);
 			throw error;
 		});
+}
+
+/** WCAG contrast of an element's text against the first opaque background above it. */
+async function contrastOf(page: Page, text: string, scope: string) {
+	return page.evaluate(
+		({ text, scope }) => {
+			const rgba = (c: string) => {
+				const k = document.createElement('canvas');
+				k.width = k.height = 1;
+				const x = k.getContext('2d', { willReadFrequently: true });
+				if (!x) return [0, 0, 0, 0];
+				x.clearRect(0, 0, 1, 1);
+				x.fillStyle = c;
+				x.fillRect(0, 0, 1, 1);
+				return Array.from(x.getImageData(0, 0, 1, 1).data);
+			};
+			const lum = (v: ArrayLike<number>) => {
+				const f = (n: number) => {
+					const c = n / 255;
+					return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+				};
+				return (
+					0.2126 * f(v[0] ?? 0) + 0.7152 * f(v[1] ?? 0) + 0.0722 * f(v[2] ?? 0)
+				);
+			};
+			const root = document.querySelector(scope);
+			const el = [...(root?.querySelectorAll('*') ?? [])].find(
+				(n) => n.children.length === 0 && n.textContent?.trim() === text,
+			);
+			if (!el) return 0;
+			const fg = rgba(getComputedStyle(el).color);
+			let bg = [255, 255, 255, 255];
+			for (let n: Element | null = el; n; n = n.parentElement) {
+				const c = rgba(getComputedStyle(n).backgroundColor);
+				if (c[3] === 255) {
+					bg = c;
+					break;
+				}
+			}
+			const a = lum(fg) + 0.05;
+			const b = lum(bg) + 0.05;
+			return Math.max(a, b) / Math.min(a, b);
+		},
+		{ text, scope },
+	);
 }
 
 const server = serveStrict('storybook-static');
@@ -108,32 +200,56 @@ const browser = await chromium.launch({
 });
 try {
 	const violations: string[] = [];
-	const context = await browser.newContext({
-		viewport: { width: 1440, height: 900 },
-	});
-	await context.addInitScript(() => {
+	const csp = () => {
 		document.addEventListener('securitypolicyviolation', (event) => {
 			console.log(
 				`CSPVIOLATION ${event.violatedDirective} ${event.blockedURI} ${event.sourceFile}:${event.lineNumber} ${event.sample}`,
 			);
 		});
+	};
+	const context = await browser.newContext({
+		viewport: { width: 1440, height: 900 },
 	});
-	const page = await context.newPage();
+	await context.addInitScript(csp);
+	// The phone is a handset: touch, a coarse pointer and a mobile viewport, so the
+	// 48 px targets of the toolbar and the sheets are the ones that get measured.
+	const handsetContext = await browser.newContext({
+		viewport: { width: 360, height: 780 },
+		isMobile: true,
+		hasTouch: true,
+	});
+	await handsetContext.addInitScript(csp);
+	const desktop = await context.newPage();
+	const handset = await handsetContext.newPage();
+	let active: Page = desktop;
+	const page = new Proxy({} as Page, {
+		get(_, key) {
+			const value = Reflect.get(active, key);
+			return typeof value === 'function' ? value.bind(active) : value;
+		},
+	});
+	/** Switch to the handset for a phone width and back to the desktop page above it. */
+	async function resize(size: { width: number; height: number }) {
+		active = size.width <= 480 ? handset : desktop;
+		await active.setViewportSize(size);
+	}
 	const errors: string[] = [];
-	page.on('console', (message) => {
-		const text = message.text();
-		if (text.startsWith('CSPVIOLATION')) violations.push(text);
-		else if (
-			message.type() === 'error' &&
-			!text.includes('status of 401') &&
-			!text.includes('got status 401')
-		)
-			errors.push(text);
-	});
-	// The loader rejects the frame the relay refused with the expired ticket; the viewer then renews and reloads it.
-	page.on('pageerror', (error) => {
-		if (!error.message.includes('got status 401')) errors.push(error.message);
-	});
+	for (const each of [desktop, handset]) {
+		each.on('console', (message) => {
+			const text = message.text();
+			if (text.startsWith('CSPVIOLATION')) violations.push(text);
+			else if (
+				message.type() === 'error' &&
+				!text.includes('status of 401') &&
+				!text.includes('got status 401')
+			)
+				errors.push(text);
+		});
+		// The loader rejects the frame the relay refused with the expired ticket; the viewer then renews and reloads it.
+		each.on('pageerror', (error) => {
+			if (!error.message.includes('got status 401')) errors.push(error.message);
+		});
+	}
 
 	await page.goto(storyUrl(server.url, 'viewer-dicomviewer--default', 'light'));
 	try {
@@ -207,21 +323,27 @@ try {
 		'one toolbar with its role',
 	);
 	const stops = await page
-		.locator('.dv-toolbar [data-roving][tabindex="0"]')
+		.locator(
+			'.dv-toolbar[role="toolbar"][tabindex="0"], .dv-toolbar button[tabindex="0"]:not([hidden])',
+		)
 		.count();
 	check(stops === 1, `one tab stop in the toolbar (${stops})`);
-	await tool(page, 'Scroll').focus();
+	await page.locator('.dv-toolbar').focus();
+	await page.waitForTimeout(100);
 	await page.keyboard.press('ArrowRight');
+	await page.waitForTimeout(150);
+	const focused = await page.evaluate(() => {
+		const el = document.activeElement;
+		return `${el?.tagName}|${el?.getAttribute('aria-label')}|${el?.getAttribute('aria-activedescendant')}`;
+	});
 	check(
-		(await page.evaluate(() =>
-			document.activeElement?.getAttribute('aria-label'),
-		)) === 'Window',
-		'ArrowRight moves the toolbar focus',
+		focused.includes('|Window|'),
+		`ArrowRight moves the toolbar focus (${focused})`,
 	);
-	const small = await page.locator('.dv-tool').first().boundingBox();
+	const small = await page.locator('.dv-toolbar button').first().boundingBox();
 	check(
-		(small?.height ?? 0) >= 36,
-		'toolbar targets are at least 36 px on desktop',
+		(small?.height ?? 0) >= 32,
+		'toolbar targets are at least 32 px on desktop (compact density)',
 	);
 
 	// Windowing presets, invert, reset.
@@ -293,7 +415,9 @@ try {
 	);
 	check(/HU/.test(onImage), 'the ellipse shows its mean in HU on the image');
 	await page.getByRole('tab', { name: /Measures/ }).click();
-	const listed = await page.locator('.dv-measure-value').allInnerTexts();
+	const listed = await page
+		.locator('.dv-panel [role="tabpanel"] li')
+		.allInnerTexts();
 	check(
 		listed.length === 2 &&
 			listed.some((text) => /mm/.test(text)) &&
@@ -314,12 +438,19 @@ try {
 		buttons
 			// The preset Select is a combobox named by its aria-label and its value.
 			.filter((button) => button.getAttribute('role') !== 'combobox')
-			.filter((button) => !(button.getAttribute('title') ?? '').trim())
-			.map((button) => button.getAttribute('aria-label') ?? button.textContent),
+			.filter(
+				(button) =>
+					!(
+						button.getAttribute('aria-label') ??
+						button.textContent ??
+						''
+					).trim(),
+			)
+			.map((button) => button.outerHTML.slice(0, 80)),
 	);
 	check(
 		unnamed.length === 0,
-		`every toolbar button has a tooltip (${unnamed.join(', ')})`,
+		`every toolbar button has a name (${unnamed.join(', ')})`,
 	);
 	for (const name of ['Scroll', 'MPR', 'Compare'])
 		check(
@@ -507,7 +638,7 @@ try {
 			[360, 780],
 		] as const) {
 			for (const mode of ['light', 'dark'] as const) {
-				await page.setViewportSize({ width, height });
+				await resize({ width, height });
 				await page.goto(
 					storyUrl(server.url, 'viewer-dicomviewer--default', mode),
 				);
@@ -524,7 +655,7 @@ try {
 			[360, 780],
 		] as const) {
 			for (const mode of ['light', 'dark'] as const) {
-				await page.setViewportSize({ width, height });
+				await resize({ width, height });
 				await page.goto(
 					storyUrl(server.url, 'viewer-dicomviewer--default', mode),
 				);
@@ -533,19 +664,28 @@ try {
 				await page.screenshot({
 					path: join(captures, `slice16-panel-folded-${width}-${mode}.png`),
 				});
-				const foldedPanel = page.locator('.dv-panel-toggle');
+				const foldedPanel = page.locator('.dv-chip');
 				const reopened =
 					(await foldedPanel.isVisible()) &&
-					!(await page.locator('.dv-panel-body').isVisible());
-				if (reopened) await foldedPanel.click();
+					!(await page.locator('.dv-panel').isVisible());
+				if (reopened) {
+					await foldedPanel.click();
+					await settle(page);
+				}
 				await page.getByRole('tab', { name: /Measures/ }).click();
 				await page.waitForTimeout(400);
 				await page.screenshot({
 					path: join(captures, `slice16-measures-${width}-${mode}.png`),
 				});
 				await page.getByRole('tab', { name: /Series/ }).click();
-				if (reopened) await foldedPanel.click();
-				await tool(page, 'MPR').click();
+				if (reopened) {
+					await page
+						.getByRole('dialog')
+						.getByRole('button', { name: 'Close' })
+						.click();
+					await page.getByRole('dialog').waitFor({ state: 'detached' });
+				}
+				await press(page, 'MPR');
 				await page.waitForFunction(
 					() => document.querySelectorAll('.dv-plane canvas').length >= 3,
 					undefined,
@@ -559,8 +699,8 @@ try {
 				await page.screenshot({
 					path: join(captures, `slice16-mpr-${width}-${mode}.png`),
 				});
-				await tool(page, 'MPR').click();
-				await tool(page, 'Compare').click();
+				await press(page, 'MPR');
+				await press(page, 'Compare');
 				await page.waitForFunction(
 					() =>
 						document.querySelectorAll('.dv-pane').length === 2 &&
@@ -589,29 +729,63 @@ try {
 				});
 			}
 		}
-		await page.setViewportSize({ width: 360, height: 780 });
+		await resize({ width: 360, height: 780 });
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--default', 'light'),
 		);
 		await ready(page);
-		const toggle = page.locator('.dv-panel-toggle');
+		const chip = page.locator('.dv-chip');
 		check(
-			await toggle.isVisible(),
-			'the panel folds into a disclosure on a phone',
+			await chip.isVisible(),
+			'the series chip on the image opens the studies on a phone',
 		);
 		check(
-			!(await page.locator('.dv-panel-body').isVisible()),
-			'the folded panel hides its lists',
+			!(await page.locator('.dv-panel').isVisible()),
+			'the panel card is gone on a phone',
 		);
-		await toggle.click();
+		const chipBox = await chip.boundingBox();
+		check((chipBox?.height ?? 0) >= 48, 'the series chip is a 48 px target');
+		const smallest = await page
+			.locator('.dv-toolbar button:visible')
+			.evaluateAll((nodes) =>
+				Math.min(...nodes.map((node) => node.getBoundingClientRect().height)),
+			);
 		check(
-			await page.locator('.dv-panel-body').isVisible(),
-			'the disclosure opens the panel',
+			smallest >= 48,
+			`every visible toolbar button is a 48 px target on a handset (${smallest})`,
+		);
+		check(
+			await page.evaluate(() => matchMedia('(pointer: coarse)').matches),
+			'the phone captures use a coarse pointer (touch)',
+		);
+		await chip.click();
+		await settle(page);
+		check(
+			await page.getByRole('dialog').isVisible(),
+			'the chip opens the studies in a sheet',
 		);
 		await page.screenshot({
 			path: join(captures, 'slice16-panel-open-360-light.png'),
 		});
-		await page.setViewportSize({ width: 1440, height: 900 });
+		// Escape closes the sheet once it is fully open.
+		await page.keyboard.press('Escape');
+		await page
+			.getByRole('dialog')
+			.waitFor({ state: 'detached', timeout: 3000 })
+			.then(() => check(true, 'Escape closes the study sheet'))
+			.catch(() => check(false, 'Escape closes the study sheet'));
+		// The More menu, open, over the phone toolbar.
+		await openMore(page);
+		await page.evaluate(() =>
+			Promise.all(
+				document.getAnimations().map((animation) => animation.finished),
+			),
+		);
+		await page.screenshot({
+			path: join(captures, 'round3-more-tools-360-light.png'),
+		});
+		await page.keyboard.press('Escape');
+		await resize({ width: 1440, height: 900 });
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'light'),
 		);
@@ -623,34 +797,248 @@ try {
 		);
 		check(
 			(await tool(page, 'Zoom').count()) === 1 &&
-				(await page
-					.getByRole('combobox', { name: 'Window preset' })
-					.count()) === 1,
+				(await page.getByRole('button', { name: /^Window preset/ }).count()) ===
+					1,
 			'read-only keeps the viewing tools',
 		);
 		await page.screenshot({
 			path: join(captures, 'slice15-viewer-1440-light-read-only.png'),
 		});
-		await page.setViewportSize({ width: 360, height: 780 });
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'dark'),
 		);
 		await ready(page);
-		const phoneTool = await page.locator('.dv-tool').first().boundingBox();
+		await page.screenshot({
+			path: join(captures, 'slice15-viewer-1440-dark-read-only.png'),
+		});
+		await resize({ width: 360, height: 780 });
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'dark'),
+		);
+		await ready(page);
+		const phoneTool = await page
+			.locator('.dv-toolbar button:visible')
+			.first()
+			.boundingBox();
 		check(
-			(phoneTool?.height ?? 0) >= 44,
-			'toolbar targets are 44 px on a phone',
+			(phoneTool?.height ?? 0) >= 48,
+			'toolbar targets are at least 48 px on a handset',
 		);
 		await page.screenshot({
 			path: join(captures, 'slice15-viewer-360-dark-read-only.png'),
 		});
 	}
 
+	// Round 2: the designed states, each captured at both sizes and both modes.
+	{
+		const STATES = [
+			['loading', 'viewer-dicomviewer--loading', '.dv-skeleton'],
+			[
+				'failed',
+				'viewer-dicomviewer--failed-fetch',
+				'.dv-error [role="alert"]',
+			],
+			['empty', 'viewer-dicomviewer--empty-study', '.dv-error'],
+			['dark-chrome', 'viewer-dicomviewer--dark-chrome', '.dv-overlay--tr'],
+		] as const;
+		await resize({ width: 1440, height: 900 });
+		await page.goto(storyUrl(server.url, STATES[1][1], 'light'));
+		await page.waitForSelector(STATES[1][2], { timeout: 30_000 });
+		check(
+			(await page.getByRole('button', { name: 'Retry' }).count()) >= 1,
+			'a failed fetch shows an error state with a Retry',
+		);
+		await page.goto(storyUrl(server.url, STATES[2][1], 'light'));
+		await page.waitForSelector(STATES[2][2], { timeout: 30_000 });
+		check(
+			(await page.getByText('This study has no viewable series.').count()) >= 1,
+			'an empty study shows an empty state',
+		);
+		await page.goto(storyUrl(server.url, STATES[0][1], 'light'));
+		await page.waitForSelector(STATES[0][2], { timeout: 30_000 });
+		check(true, 'a loading study shows the placeholder rows');
+		if (captures) {
+			for (const [name, story, wait] of STATES) {
+				for (const [width, height] of [
+					[1440, 900],
+					[360, 780],
+				] as const) {
+					for (const mode of ['light', 'dark'] as const) {
+						await resize({ width, height });
+						await page.goto(storyUrl(server.url, story, mode));
+						await page.waitForSelector(
+							name === 'loading' && width === 360 ? '.dv-progress' : wait,
+							{ timeout: 60_000 },
+						);
+						if (name === 'dark-chrome') await ready(page);
+						await page.waitForTimeout(600);
+						await page.screenshot({
+							path: join(captures, `round3-${name}-${width}-${mode}.png`),
+						});
+						if (name === 'empty' && width === 360 && mode === 'light') {
+							await page.locator('.dv-chip').click();
+							await settle(page);
+							await page.screenshot({
+								path: join(captures, 'round3-empty-sheet-360-light.png'),
+							});
+						}
+					}
+				}
+			}
+			await resize({ width: 360, height: 780 });
+			for (const mode of ['light', 'dark'] as const) {
+				await page.goto(
+					storyUrl(server.url, 'viewer-dicomviewer--default', mode),
+				);
+				await ready(page);
+				await page.locator('.dv-chip').click();
+				await settle(page);
+				await page.screenshot({
+					path: join(captures, `round3-study-sheet-360-${mode}.png`),
+				});
+			}
+		}
+	}
+
+	// Round 3: state titles, the stage placeholder, the key images tab, the badges and the phone MPR chip.
+	{
+		await resize({ width: 1440, height: 900 });
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--empty-study', 'light'),
+		);
+		await page.waitForSelector('.dv-error', { timeout: 30_000 });
+		check(
+			(await page.locator('.dv-error').getByText('No series').count()) === 1,
+			'the empty study says "No series" in the stage',
+		);
+		{
+			const ratio = await contrastOf(
+				page,
+				'This study has no viewable series.',
+				'.dv-error',
+			);
+			check(
+				ratio >= 4.5,
+				`the empty state description reaches AA on its dark card (${ratio.toFixed(2)})`,
+			);
+		}
+		check(
+			(await page.locator('.dv-panel').getByText('No series').count()) === 0,
+			'the panel does not repeat the empty state',
+		);
+		check(
+			await page.getByRole('tab', { name: /Series/ }).isVisible(),
+			'the Series tab stays, with its count',
+		);
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--failed-fetch', 'light'),
+		);
+		await page.waitForSelector('.dv-error [role="alert"]', {
+			timeout: 30_000,
+		});
+		check(
+			(await page
+				.locator('.dv-error')
+				.getByText('The images could not be loaded. Retry, or contact support.')
+				.count()) === 1,
+			'the error state always carries a description sentence',
+		);
+		{
+			const ratio = await contrastOf(
+				page,
+				'The images could not be loaded. Retry, or contact support.',
+				'.dv-error',
+			);
+			check(
+				ratio >= 4.5,
+				`the error description reaches AA on its dark card (${ratio.toFixed(2)})`,
+			);
+		}
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--loading', 'light'),
+		);
+		await page.waitForSelector('.dv-stage-skeleton', { timeout: 30_000 });
+		check(
+			(await page.locator('.dv-screen[aria-busy="true"]').count()) === 1,
+			'the stage is busy with a placeholder while the study loads',
+		);
+		check(
+			await page.getByRole('button', { name: /^Compare/ }).isDisabled(),
+			'Compare is disabled while no series has loaded',
+		);
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--default', 'light'),
+		);
+		await ready(page);
+		const tabs = await page.getByRole('tab').count();
+		check(tabs === 4, `the panel has four tabs, Key images last (${tabs})`);
+		await press(page, 'Mark as key image');
+		await page.getByRole('tab', { name: /Key images/ }).click();
+		await page.waitForSelector('.dv-key-thumb', { timeout: 15_000 });
+		check(
+			(await page
+				.getByRole('tabpanel')
+				.getByText(/^Image \d+$/)
+				.count()) === 1,
+			'a marked key image is a panel row labelled "Image N"',
+		);
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--read-only-with-modes', 'light'),
+		);
+		await ready(page);
+		check(
+			(await page.locator('.dv-toolbar .dv-badge--toolbar').count()) === 1,
+			'the read-only badge sits in the toolbar',
+		);
+		await press(page, 'Compare');
+		await page.waitForFunction(
+			() => document.querySelectorAll('.dv-pane').length === 2,
+			undefined,
+			{ timeout: 60_000 },
+		);
+		check(
+			await page.locator('.dv-pane .dv-badge--pane').first().isVisible(),
+			'the prior pane carries the read-only badge at 1440',
+		);
+		await resize({ width: 360, height: 780 });
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--read-only-with-modes', 'light'),
+		);
+		await ready(page);
+		await press(page, 'Compare');
+		await page.waitForFunction(
+			() => document.querySelectorAll('.dv-pane').length === 2,
+			undefined,
+			{ timeout: 60_000 },
+		);
+		check(
+			await page.locator('.dv-pane .dv-badge--pane').first().isVisible(),
+			'the prior pane carries the read-only badge at 360',
+		);
+		await press(page, 'Compare');
+		await press(page, 'MPR');
+		await page.waitForFunction(
+			() => document.querySelectorAll('.dv-plane canvas').length >= 3,
+			undefined,
+			{ timeout: 60_000 },
+		);
+		check(
+			await page.locator('.dv-chip').isVisible(),
+			'the series chip stays on the image in MPR on a phone',
+		);
+		if (captures) {
+			await page.waitForTimeout(800);
+			await page.screenshot({
+				path: join(captures, 'round3-mpr-chip-360-light.png'),
+			});
+		}
+	}
+
 	// Slice 17: key images returned to the host, the portal's read-only mode and the download.
 	{
 		const KEY_STORY = 'viewer-key-images--host-receives-key-images';
 		const PORTAL_STORY = 'viewer-key-images--portal-read-only';
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await resize({ width: 1440, height: 900 });
 		await page.goto(storyUrl(server.url, KEY_STORY, 'light'));
 		await ready(page);
 		check(
@@ -664,9 +1052,12 @@ try {
 		await page.waitForSelector('[data-testid="key-image"]', {
 			timeout: 15_000,
 		});
-		const refs = await page.getByTestId('key-image-refs').first().innerText();
+		const refs = await page
+			.getByTestId('key-image-refs')
+			.first()
+			.getAttribute('data-refs');
 		check(
-			/^frame \d+, W \d+ L -?\d+, image\/png$/.test(refs),
+			/^frame \d+, W \d+ L -?\d+, image\/png$/.test(refs ?? ''),
 			`the host received a key image with its frame, window and PNG ("${refs}")`,
 		);
 		const pixels = await page.evaluate(async () => {
@@ -696,7 +1087,7 @@ try {
 				1,
 			'the star shows the image as marked',
 		);
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await resize({ width: 1440, height: 900 });
 		await page.goto(storyUrl(server.url, PORTAL_STORY, 'light'));
 		await ready(page);
 		check(
@@ -723,7 +1114,6 @@ try {
 		);
 		check(true, 'the download action asked the host for the study on screen');
 		if (captures) {
-			const badge = page.locator('.dv-badge--screen');
 			for (const [flow, story] of [
 				['key-image', KEY_STORY],
 				['portal', PORTAL_STORY],
@@ -733,7 +1123,7 @@ try {
 					[360, 780],
 				] as const) {
 					for (const mode of ['light', 'dark'] as const) {
-						await page.setViewportSize({ width, height });
+						await resize({ width, height });
 						await page.goto(storyUrl(server.url, story, mode));
 						await ready(page);
 						if (flow === 'key-image') {
@@ -744,23 +1134,20 @@ try {
 										'slice17-key-image-unmarked-1440-light.png',
 									),
 								});
-							await page
-								.getByRole('button', { name: 'Mark as key image' })
-								.click();
+							await press(page, 'Mark as key image');
 							await page.waitForSelector('[data-testid="key-image"]', {
 								timeout: 15_000,
 							});
 						} else if (width === 360) {
 							check(
-								await badge.isVisible(),
+								await page.locator('.dv-badge--screen').isVisible(),
 								`the read-only badge shows over the image on a phone (${mode})`,
 							);
-							const download = await page
-								.getByRole('button', { name: 'Download' })
-								.boundingBox();
+							const download = page.getByRole('button', { name: 'Download' });
 							check(
-								(download?.height ?? 0) >= 44 && (download?.width ?? 0) >= 44,
-								`the download target is 44 px on a phone (${mode})`,
+								(await download.count()) === 1 ||
+									(await tool(page, 'More tools').count()) === 1,
+								`the download action is in the bar or in More on a phone (${mode})`,
 							);
 						}
 						await page.screenshot({

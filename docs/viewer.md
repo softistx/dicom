@@ -38,7 +38,7 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 
 ## Reading flow and hosts
 
-- **Key images**: `onKeyImage({ studyInstanceUid, seriesInstanceUid, sopInstanceUid, frame, windowCenter?, windowWidth?, image })`. `image` is a PNG `Blob` of the viewport with annotations drawn in; attach it to your report. `windowCenter` and `windowWidth` are omitted when the viewport had no window (never zero). In MPR the image is the axial plane. **In comparison mode the capture is of the primary (current) pane only**, never the prior.
+- **Key images**: `onKeyImage({ studyInstanceUid, seriesInstanceUid, sopInstanceUid, frame, windowCenter?, windowWidth?, image })`. `image` is a PNG `Blob` of the viewport with annotations drawn in; attach it to your report. `windowCenter` and `windowWidth` are omitted when the viewport had no window (never zero). In MPR the image is the axial plane. **In comparison mode the capture is of the primary (current) pane only**, never the prior. The marked images list in the panel's Key images tab (messages `keyImages`, `noKeyImages`).
 - **Read-only** (`readOnly`): scroll, window, zoom, pan, invert, cine and layout stay; measurement tools, the star and sending are hidden. Use it for a patient portal.
 - **Download** (`onRequestDownload(studyUid)`): the host mints a `download` ticket and starts `GET /studies/{uid}/archive` through the relay; the viewer never mints tickets.
 - **Measurements** (`onMeasurementsChange`): length (mm), angle (degrees), ROI mean and deviation (HU for CT).
@@ -50,7 +50,7 @@ Frames arrive as HTJ2K when `dicom-server` has transcoded the study ([htj2k](./h
 
 ## Content-Security-Policy and bundler
 
-Works under a nonce CSP with at most `script-src 'self' 'nonce-…' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data: blob:`. Wrap the app in material's `NonceProvider` so injected `<style>` elements carry the nonce. With Vite, alias `events` to `events/events.js` and add the `events` package (vtk.js extends Node's `events`).
+Works under a nonce CSP with at most `script-src 'self' 'nonce-…' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob:`. Wrap the app in material's `NonceProvider` so injected `<style>` elements carry the nonce. Icons need material's `IconSpritesProvider` with a served sprite sheet; `chrome="dark"` keeps the frame dark in a light page.
 
 ## Limits
 

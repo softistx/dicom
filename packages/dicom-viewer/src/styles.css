@@ -3,7 +3,8 @@
  * @softistx/material's tokens, with fallbacks so the viewer reads on its own.
  * The image area stays dark in light and dark mode, as a reading room.
  */
-.dv {
+.dv,
+.dv-sheet {
 	--dv-bg: var(--background, #fbf9ff);
 	--dv-fg: var(--foreground, #1c1b22);
 	--dv-muted-fg: var(--muted-foreground, #5f5c6d);
@@ -22,7 +23,9 @@
 	--dv-meas: var(--dv-measure, #ffd54a);
 	--dv-screen: #0a0a0f;
 	--dv-screen-fg: #e8e6f0;
+}
 
+.dv {
 	container-type: inline-size;
 	container-name: dv;
 	display: flex;
@@ -44,7 +47,7 @@
 
 .dv-body {
 	display: grid;
-	grid-template-columns: 16rem minmax(0, 1fr);
+	grid-template-columns: 21rem minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr);
 	gap: 0.75rem;
 	min-height: 0;
@@ -63,35 +66,9 @@
 
 .dv-tabs {
 	display: flex;
-	border-bottom: 1px solid var(--dv-border);
-}
-
-.dv-tab {
+	flex-direction: column;
 	flex: 1;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 0.25rem;
-	min-height: 2.75rem;
-	padding: 0 0.25rem;
-	border: 0;
-	border-bottom: 2px solid transparent;
-	background: transparent;
-	color: var(--dv-muted-fg);
-	font: inherit;
-	font-size: 0.8125rem;
-	font-weight: 500;
-	cursor: pointer;
-	white-space: nowrap;
-}
-
-.dv-tab:hover:not([aria-selected="true"]) {
-	background: var(--dv-surface);
-}
-
-.dv-tab[aria-selected="true"] {
-	color: var(--dv-primary-text);
-	border-bottom-color: var(--dv-primary);
+	min-height: 0;
 }
 
 .dv-list {
@@ -103,44 +80,6 @@
 	list-style: none;
 	overflow-y: auto;
 	min-height: 0;
-}
-
-.dv-item {
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 0.125rem;
-	width: 100%;
-	min-height: 2.75rem;
-	padding: 0.5rem 0.75rem;
-	border: 1px solid transparent;
-	border-radius: calc(var(--dv-radius) - 0.125rem);
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	text-align: start;
-	cursor: pointer;
-}
-
-.dv-item:hover:not([aria-current="true"]) {
-	background: var(--dv-surface);
-}
-
-.dv-item[aria-current="true"] {
-	background: var(--dv-tint);
-	border-color: color-mix(in oklab, var(--dv-primary) 40%, transparent);
-}
-
-.dv-item-title {
-	font-weight: 500;
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-
-.dv-item-meta {
-	color: var(--dv-fg);
-	font-size: 0.75rem;
 }
 
 .dv-empty {
@@ -157,120 +96,9 @@
 	min-height: 0;
 }
 
-.dv-toolbar {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	flex-wrap: wrap;
-	padding: 0.375rem;
-	background: var(--dv-card);
-	border: 1px solid var(--dv-border);
-	border-radius: var(--dv-radius);
-}
-
-.dv-btn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 0.375rem;
-	min-height: 2.75rem;
-	min-width: 2.75rem;
-	padding: 0 0.875rem;
-	border: 0;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
-	color: var(--dv-primary-text);
-	font: inherit;
-	font-weight: 500;
-	white-space: nowrap;
-	cursor: pointer;
-}
-
-.dv-btn:hover {
-	background: color-mix(in oklab, var(--dv-primary) 32%, var(--dv-bg));
-}
-
-.dv-btn--filled {
-	background: var(--dv-primary);
-	color: var(--dv-on-primary);
-}
-
-.dv-btn--filled:hover {
-	background: color-mix(in oklab, var(--dv-primary) 88%, black);
-}
-
-.dv-btn--icon {
-	padding: 0;
-}
-
-.dv-btn[aria-pressed="true"] {
-	background: var(--dv-primary);
-	color: var(--dv-on-primary);
-}
-
 .dv :focus-visible {
 	outline: 2px solid var(--dv-ring);
 	outline-offset: 2px;
-}
-
-.dv-group {
-	margin: 0;
-	min-width: 0;
-	border: 0;
-	display: flex;
-	align-items: center;
-	gap: 0.25rem;
-	padding: 0 0.5rem 0 0;
-	border-inline-end: 1px solid var(--dv-border);
-}
-
-.dv-group:last-of-type {
-	padding-inline-end: 0;
-	border-inline-end: 0;
-}
-
-.dv-tool {
-	min-height: 2.25rem;
-	min-width: 2.25rem;
-	font-size: 1.25rem;
-}
-
-.dv-tool:disabled,
-.dv-btn:disabled {
-	opacity: 0.45;
-	cursor: not-allowed;
-}
-
-.dv-select {
-	min-height: 2.25rem;
-	max-width: 11rem;
-	padding: 0 0.625rem;
-	border: 1px solid var(--dv-border);
-	border-radius: 999px;
-	background: var(--dv-card);
-	color: var(--dv-fg);
-	font: inherit;
-}
-
-.dv-select:disabled {
-	opacity: 0.45;
-}
-
-.dv-badge {
-	margin-inline-start: auto;
-	padding: 0.125rem 0.625rem;
-	border-radius: 999px;
-	background: var(--dv-surface-high);
-	color: var(--dv-muted-fg);
-	font-size: 0.75rem;
-}
-
-.dv-download {
-	margin-inline-start: auto;
-}
-
-.dv-download + .dv-badge {
-	margin-inline-start: 0.5rem;
 }
 
 .dv-screen {
@@ -396,85 +224,25 @@
 	align-items: center;
 	justify-content: center;
 	padding: 1rem;
+	pointer-events: none;
 }
 
-.dv-error-card {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 0.5rem;
-	max-width: 24rem;
+/* The state sits on an opaque card over the dark screen. */
+.dv-error > * {
+	pointer-events: auto;
+	width: min(100%, 26rem);
+	height: auto;
+	min-height: 0;
+	max-width: 26rem;
 	padding: 1rem;
 	border-radius: var(--dv-radius);
 	background: var(--dv-card);
 	color: var(--dv-fg);
-	border: 1px solid var(--dv-error);
-}
-
-.dv-error-card h3 {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	margin: 0;
-	font-size: 1rem;
-	color: var(--dv-error);
-}
-
-.dv-error-card p {
-	margin: 0;
-}
-
-.dv-error-card small {
-	color: var(--dv-muted-fg);
-	overflow-wrap: anywhere;
-}
-
-.dv-sliderrow {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	padding: 0.25rem 0.5rem;
-	background: var(--dv-card);
-	border: 1px solid var(--dv-border);
-	border-radius: var(--dv-radius);
 }
 
 .dv-slider {
 	flex: 1;
 	min-width: 0;
-	min-height: 2.75rem;
-	appearance: none;
-	background: transparent;
-	accent-color: var(--dv-primary);
-}
-
-.dv-slider::-webkit-slider-runnable-track {
-	height: 0.375rem;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-card));
-}
-
-.dv-slider::-moz-range-track {
-	height: 0.375rem;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-card));
-}
-
-.dv-slider::-webkit-slider-thumb {
-	appearance: none;
-	width: 1.25rem;
-	height: 1.25rem;
-	margin-top: -0.4375rem;
-	border-radius: 50%;
-	background: var(--dv-primary);
-}
-
-.dv-slider::-moz-range-thumb {
-	width: 1.25rem;
-	height: 1.25rem;
-	border: 0;
-	border-radius: 50%;
-	background: var(--dv-primary);
 }
 
 .dv-sr {
@@ -495,103 +263,8 @@
 	}
 
 	.dv-panel {
-		max-height: 11rem;
+		max-height: 14rem;
 	}
-}
-
-.dv-badge--screen {
-	display: none;
-}
-
-@container dv (max-width: 30rem) {
-	/* Thumb reach: the toolbar goes under the slider, wrapping, 44 px targets. */
-	.dv-toolbar {
-		order: 3;
-		/* Every tool and mode stays reachable: the row wraps instead of scrolling sideways. */
-		row-gap: 0.25rem;
-	}
-
-	.dv-group {
-		flex: none;
-		padding-inline-end: 0;
-		border-inline-end: 0;
-	}
-
-	.dv-tool,
-	.dv-select {
-		min-height: 2.75rem;
-		min-width: 2.75rem;
-	}
-
-	.dv-badge--toolbar {
-		display: none;
-	}
-
-	/* Short of room the download keeps its icon; the label stays its accessible name. */
-	.dv-download {
-		padding: 0;
-		margin-inline-start: 0;
-		background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
-		color: var(--dv-primary-text);
-	}
-
-	.dv-preset,
-	.dv-preset > * {
-		width: 6.25rem;
-		max-width: 6.25rem;
-	}
-
-	.dv-download-label {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
-
-	.dv-badge--screen {
-		display: inline-flex;
-		position: absolute;
-		inset-block-end: 0.5rem;
-		inset-inline-end: 0.5rem;
-		margin: 0;
-		background: color-mix(in oklab, var(--dv-screen) 80%, transparent);
-		color: var(--dv-screen-fg);
-	}
-}
-
-/* Panel: the disclosure toggle shows on a phone only. */
-.dv-panel-toggle {
-	display: none;
-	align-items: center;
-	gap: 0.5rem;
-	min-height: 2.75rem;
-	padding: 0 0.75rem;
-	border: 0;
-	background: transparent;
-	color: var(--dv-fg);
-	font: inherit;
-	font-weight: 500;
-	text-align: start;
-	cursor: pointer;
-}
-
-.dv-panel-summary {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.dv-panel-chevron {
-	display: inline-flex;
-	transition: transform 150ms;
-}
-
-.dv-panel-chevron[data-open="true"] {
-	transform: rotate(180deg);
 }
 
 .dv-panel-body {
@@ -605,71 +278,6 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-}
-
-.dv-tab svg {
-	width: 1rem;
-	height: 1rem;
-	flex: none;
-}
-
-.dv-tab-count {
-	min-width: 1.25rem;
-	padding: 0 0.375rem;
-	line-height: 1.25rem;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
-	color: var(--dv-primary-text);
-	font-size: 0.75rem;
-	font-variant-numeric: tabular-nums;
-	text-align: center;
-}
-
-.dv-row {
-	display: flex;
-	align-items: center;
-	gap: 0.25rem;
-}
-
-.dv-measure-value {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.5rem;
-	font-variant-numeric: tabular-nums;
-}
-
-.dv-measure-value svg {
-	width: 1rem;
-	height: 1rem;
-	color: var(--dv-primary-text);
-}
-
-/* Toolbar: modes and the preset select. */
-.dv-mode {
-	padding: 0 0.75rem;
-	border: 0;
-	border-radius: 999px;
-	background: var(--dv-tint);
-	color: var(--dv-primary-text);
-	font: inherit;
-	font-weight: 500;
-	white-space: nowrap;
-	cursor: pointer;
-}
-
-.dv-mode:disabled {
-	opacity: 0.45;
-	cursor: not-allowed;
-}
-
-.dv-mode svg {
-	width: 1.125rem;
-	height: 1.125rem;
-}
-
-.dv-preset {
-	min-width: 8.5rem;
-	max-width: 11rem;
 }
 
 /* Layouts: two panes of a comparison, three planes of an MPR. */
@@ -763,21 +371,194 @@
 	}
 }
 
+/* The bottom sheets (portaled outside .dv): the study panel. */
+.dv-sheet {
+	display: flex;
+	flex-direction: column;
+	max-height: min(85dvh, 36rem);
+	color: var(--dv-fg);
+	font: 400 0.875rem / 1.4 var(--font-sans, system-ui, sans-serif);
+}
+
+.dv-sheet-body {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.dv-sheet .dv-tabpanel {
+	max-height: 55dvh;
+}
+
+/* The bar above the image (desktop) or under it (phone): the toolbar and the read-only badge. */
+.dv-bar {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.dv-toolbar {
+	flex: 1;
+	min-width: 0;
+}
+
+.dv-stage {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+.dv-stage[data-layout="solo"] {
+	background: var(--dv-screen);
+	border-radius: var(--dv-radius);
+	overflow: hidden;
+}
+
+.dv-stage[data-layout="solo"] .dv-screen {
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
+}
+
+/* The scrubber: a thin bar on the image's bottom edge. */
+.dv-scrub {
+	flex: none;
+	display: flex;
+	align-items: center;
+	height: 1.75rem;
+	padding-inline: 0.75rem;
+	background: var(--dv-screen);
+}
+
+.dv-stage[data-layout="compare"] .dv-scrub {
+	background: var(--dv-screen);
+	border-radius: var(--dv-radius);
+	margin-block-start: 0.5rem;
+}
+
+.dv-slider {
+	flex: 1;
+	min-width: 0;
+}
+
+/* The series chip opens the study sheet on a phone; the plain label shows elsewhere. */
+.dv-chip {
+	display: none;
+	position: absolute;
+	inset-block-start: 0.5rem;
+	inset-inline-start: 0.5rem;
+	max-width: calc(100% - 7rem);
+	min-height: 3rem;
+}
+
+.dv-chip-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dv-badge--screen {
+	display: none;
+}
+
+/* The prior pane of a comparison names its read-only state at every width. */
+.dv-badge--pane {
+	display: inline-flex;
+	position: absolute;
+	inset-block-end: 2.25rem;
+	inset-inline-end: 0.5rem;
+}
+
+/* Loading: a placeholder where the image will be, under the dark scope of the stage. */
+.dv-stage-skeleton {
+	position: absolute;
+	inset: 0;
+	padding: 1rem;
+	pointer-events: none;
+}
+
+.dv-stage-skeleton-image {
+	width: 100%;
+	height: 100%;
+	border-radius: var(--dv-radius);
+}
+
+.dv-key-thumb {
+	width: 2rem;
+	height: 2rem;
+	border-radius: 0.375rem;
+	object-fit: cover;
+	background: var(--dv-screen);
+}
+
+.dv-skeleton {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding: 0.75rem;
+}
+
+.dv-skeleton-row {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.dv-skeleton-icon {
+	flex: none;
+	width: 2rem;
+	height: 2rem;
+}
+
+.dv-skeleton-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-width: 0;
+}
+
+.dv-skeleton-line {
+	height: 0.75rem;
+	width: 80%;
+}
+
+.dv-skeleton-line--short {
+	width: 45%;
+}
+
 @container dv (max-width: 30rem) {
-	.dv-panel-toggle {
-		display: flex;
+	/* The image takes the screen: the toolbar docks under it, the panel is the sheet. */
+	.dv-body {
+		grid-template-rows: minmax(0, 1fr);
 	}
 
 	.dv-panel {
-		max-height: none;
-	}
-
-	.dv-panel:not([data-open="true"]) .dv-panel-body {
 		display: none;
 	}
 
-	.dv-panel[data-open="true"] .dv-panel-body {
-		max-height: 12rem;
+	.dv-bar {
+		order: 2;
+	}
+
+	.dv-chip {
+		display: inline-flex;
+	}
+
+	.dv-overlay--text,
+	.dv-badge--toolbar {
+		display: none;
+	}
+
+	.dv-badge--screen {
+		display: inline-flex;
+		position: absolute;
+		inset-block-end: 2.25rem;
+		inset-inline-end: 0.5rem;
 	}
 
 	.dv-views {
@@ -794,4 +575,36 @@
 		min-height: 30.5rem;
 		grid-template-rows: repeat(2, minmax(15rem, 1fr));
 	}
+}
+
+/* Dark chrome: the frame reads dark inside a light host (the image area always is). */
+.dv[data-chrome="dark"],
+.dv-sheet[data-chrome="dark"],
+.dv-error[data-chrome="dark"],
+.dv-stage-skeleton[data-chrome="dark"] {
+	color-scheme: dark;
+	--dv-bg: #14131a;
+	--dv-fg: #ece9f6;
+	--dv-muted-fg: #aaa6bb;
+	--dv-surface: #1d1b26;
+	--dv-surface-high: #26232f;
+	--dv-card: #1b1923;
+	--dv-border: #34303f;
+	/* Material's tokens, so its EmptyState, ErrorState and Skeleton read the dark chrome. */
+	--foreground: var(--dv-fg);
+	--muted-foreground: var(--dv-muted-fg);
+	--card: var(--dv-card);
+	--card-foreground: var(--dv-fg);
+	--border: var(--dv-border);
+	--muted: #26252d;
+	--color-foreground: var(--foreground);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-border: var(--border);
+	--color-muted: var(--muted);
+	/* EmptyState and ErrorState resolve this at :root, so it is set here too. */
+	--nxgt-state-desc-color: var(--dv-fg);
+	/* A muted neutral on the black stage, not the primary tint. */
+	--nxgt-skeleton-bg: #1b1a21;
 }

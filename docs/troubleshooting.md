@@ -62,6 +62,12 @@ The importing mark expired: a commit that ran longer than 30 minutes lost it, an
 
 Delivery is at least once; deduplicate on `eventId`.
 
+## Viewer
+
+### "externalized for browser compatibility" warnings for `path`, `fs` and `url`
+
+A Vite build of an app that uses the viewer warns that `path`, `fs` (the Cornerstone codec WASM loaders) and `url` (`@oozcitak/url`) were externalized for browser compatibility. The warnings are harmless: those code paths are for Node and never run in the browser. No alias or extra dependency is needed.
+
 ## Deploy
 
 ### `/health` is `503`

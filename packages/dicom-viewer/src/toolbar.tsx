@@ -1,22 +1,20 @@
-import { SelectField } from '@softistx/material/components';
-import { type ReactNode, useEffect, useRef } from 'react';
 import {
-	AngleIcon,
-	CompareIcon,
-	DownloadIcon,
-	InvertIcon,
-	LengthIcon,
-	LinkIcon,
-	MprIcon,
-	PanIcon,
-	ResetIcon,
-	RoiIcon,
-	ScrollIcon,
-	TrashIcon,
-	WindowIcon,
-	ZoomIcon,
-} from './icons';
-import { nextIndex } from './keys';
+	Badge,
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+	Icon,
+	IconButton,
+	Toolbar as MaterialToolbar,
+	ToolbarButton,
+	ToolbarGroup,
+	ToolbarItemSlot,
+	ToolbarSeparator,
+	ToolbarToggle,
+} from '@softistx/material/components';
+import type { IconName } from './icon-name';
 import { matchPreset, type WindowPreset } from './presets';
 import type { ReadingTool } from './reading-tools';
 import type { ViewerMessages } from './types';
@@ -26,7 +24,7 @@ interface ToolbarProps {
 	tool: ReadingTool;
 	onTool(tool: ReadingTool): void;
 	readOnly: boolean;
-	/** Empty when the series has no presets (not a CT): the select is left out. */
+	/** Empty when the series has no presets (not a CT): the preset menu is left out. */
 	presets: readonly WindowPreset[];
 	window: { width: number; center: number } | null;
 	onPreset(preset: WindowPreset): void;
@@ -36,6 +34,11 @@ interface ToolbarProps {
 	onClearMeasures(): void;
 	hasMeasures: boolean;
 	disabled: boolean;
+	/** True in a phone-width container: 40 px items, the More menu opens upward. */
+	phone: boolean;
+	cine: { playing: boolean; onToggle(): void };
+	/** Absent in read-only mode: the key image star is a measure-side tool. */
+	keyImage?: { marked: boolean; disabled: boolean; onMark(): void } | undefined;
 	/** The host's download action; absent when the host gave none. */
 	download?: { busy: boolean; onDownload(): void } | undefined;
 	/** The layout buttons; a mode the host did not enable is absent. */
@@ -64,221 +67,203 @@ const PRESET_LABEL: Record<WindowPreset['id'], keyof ViewerMessages> = {
 
 const CUSTOM = 'custom';
 
-function ModeToggle(props: {
-	label: string;
-	icon: ReactNode;
-	mode: ModeButton;
-}) {
-	const { mode } = props;
-	return (
-		<button
-			type="button"
-			className="dv-btn dv-mode"
-			data-roving=""
-			aria-pressed={mode.on}
-			title={mode.unavailable ?? props.label}
-			disabled={mode.unavailable !== null && !mode.on}
-			onClick={mode.onToggle}
-		>
-			{props.icon}
-			{props.label}
-		</button>
-	);
-}
-
-function ToolButton(props: {
-	label: string;
-	icon: ReactNode;
-	pressed?: boolean;
-	disabled?: boolean;
-	shortcut?: string;
-	onClick(): void;
-}) {
-	return (
-		<button
-			type="button"
-			className="dv-btn dv-btn--icon dv-tool"
-			data-roving=""
-			title={props.label}
-			aria-label={props.label}
-			aria-pressed={props.pressed}
-			aria-keyshortcuts={props.shortcut}
-			disabled={props.disabled}
-			onClick={props.onClick}
-		>
-			{props.icon}
-		</button>
-	);
-}
-
-/** Keeps one tab stop in the toolbar and moves it with the arrow keys (roving focus). */
-function useRovingFocus() {
-	const ref = useRef<HTMLDivElement>(null);
-	// Runs after every render: the set of controls changes with the mode and the series.
-	useEffect(() => {
-		const root = ref.current;
-		if (!root) return;
-		const items = [...root.querySelectorAll<HTMLElement>('[data-roving]')];
-		const live = items.find((item) => item.tabIndex === 0 && !isOff(item));
-		const keep = live ?? items.find((item) => !isOff(item));
-		for (const item of items) item.tabIndex = item === keep ? 0 : -1;
-	});
-	const onFocus = (event: React.FocusEvent<HTMLDivElement>): void => {
-		const target = event.target as HTMLElement;
-		if (!target.hasAttribute('data-roving')) return;
-		for (const item of event.currentTarget.querySelectorAll<HTMLElement>(
-			'[data-roving]',
-		))
-			item.tabIndex = item === target ? 0 : -1;
-	};
-	const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-		const target = event.target as HTMLElement;
-		if (!target.hasAttribute('data-roving') || target.tagName === 'SELECT')
-			return;
-		if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-		const items = [
-			...event.currentTarget.querySelectorAll<HTMLElement>('[data-roving]'),
-		].filter((item) => !isOff(item));
-		const to = nextIndex(items.indexOf(target), items.length, event.key);
-		if (to === null) return;
-		event.preventDefault();
-		items[to]?.focus();
-	};
-	return { ref, onFocus, onKeyDown };
-}
-
-function isOff(item: HTMLElement): boolean {
-	return (item as HTMLButtonElement).disabled === true;
-}
-
-/** The reading toolbar: navigation, measures and image tools, one tab stop, arrows to move. */
+/** The reading toolbar: material's docked Toolbar, what does not fit folds into More. */
 export function Toolbar(props: ToolbarProps) {
-	const { messages, tool, readOnly, disabled } = props;
-	const roving = useRovingFocus();
+	const { messages, tool, readOnly, disabled, phone } = props;
 	const preset = matchPreset(props.window, props.presets);
-	const pick = (id: ReadingTool, label: string, icon: ReactNode) => (
-		<ToolButton
+	const pick = (id: ReadingTool, label: string, icon: IconName) => (
+		<ToolbarToggle
+			key={id}
+			icon={<Icon name={icon} />}
 			label={label}
-			icon={icon}
 			pressed={tool === id}
 			disabled={disabled}
-			onClick={() => props.onTool(id)}
+			onPressedChange={(on) => {
+				if (on) props.onTool(id);
+			}}
 		/>
 	);
-	return (
-		<div
-			className="dv-toolbar"
-			role="toolbar"
-			aria-label={messages.tools}
-			aria-orientation="horizontal"
-			ref={roving.ref}
-			onFocus={roving.onFocus}
-			onKeyDown={roving.onKeyDown}
+	const mode = (
+		item: ModeButton | undefined,
+		label: string,
+		icon: IconName,
+	): React.ReactNode =>
+		item ? (
+			<ToolbarToggle
+				icon={<Icon name={icon} />}
+				label={item.unavailable ? `${label} (${item.unavailable})` : label}
+				pressed={item.on}
+				disabled={item.unavailable !== null && !item.on}
+				onPressedChange={item.onToggle}
+			/>
+		) : null;
+	const hasModes = Boolean(
+		props.modes?.mpr || props.modes?.compare || props.modes?.sync,
+	);
+	const presetItems = (
+		<DropdownMenuRadioGroup
+			value={preset ?? CUSTOM}
+			onValueChange={(value) => {
+				const found = props.presets.find((item) => item.id === value);
+				if (found) props.onPreset(found);
+			}}
 		>
-			<fieldset className="dv-group" aria-label={messages.navigation}>
-				{pick('scroll', messages.scroll, <ScrollIcon />)}
-				{pick('window', messages.windowLevel, <WindowIcon />)}
-				{pick('zoom', messages.zoom, <ZoomIcon />)}
-				{pick('pan', messages.pan, <PanIcon />)}
-			</fieldset>
-			{readOnly ? null : (
-				<fieldset className="dv-group" aria-label={messages.measures}>
-					{pick('length', messages.length, <LengthIcon />)}
-					{pick('angle', messages.angle, <AngleIcon />)}
-					{pick('roi', messages.roi, <RoiIcon />)}
-					<ToolButton
-						label={messages.clearMeasures}
-						icon={<TrashIcon />}
-						disabled={disabled || !props.hasMeasures}
-						onClick={props.onClearMeasures}
-					/>
-				</fieldset>
-			)}
-			{props.modes?.mpr || props.modes?.compare ? (
-				<fieldset className="dv-group" aria-label={messages.modes}>
-					{props.modes.mpr ? (
-						<ModeToggle
-							label={messages.mpr}
-							icon={<MprIcon />}
-							mode={props.modes.mpr}
-						/>
-					) : null}
-					{props.modes.compare ? (
-						<ModeToggle
-							label={messages.compare}
-							icon={<CompareIcon />}
-							mode={props.modes.compare}
-						/>
-					) : null}
-					{props.modes.sync ? (
-						<ModeToggle
-							label={messages.syncView}
-							icon={<LinkIcon />}
-							mode={props.modes.sync}
-						/>
-					) : null}
-				</fieldset>
+			{preset === null ? (
+				<DropdownMenuRadioItem value={CUSTOM} disabled>
+					{messages.presetCustom}
+				</DropdownMenuRadioItem>
 			) : null}
-			<fieldset className="dv-group" aria-label={messages.imageGroup}>
-				{props.presets.length > 0 ? (
-					<SelectField
-						className="dv-preset"
-						size="sm"
-						aria-label={messages.preset}
-						disabled={disabled}
-						value={preset ?? CUSTOM}
-						options={[
-							...(preset === null
-								? [
-										{
-											value: CUSTOM,
-											label: messages.presetCustom,
-											disabled: true,
-										},
-									]
-								: []),
-							...props.presets.map((item) => ({
-								value: item.id,
-								label: messages[PRESET_LABEL[item.id]],
-							})),
-						]}
-						onValueChange={(value) => {
-							const found = props.presets.find((item) => item.id === value);
-							if (found) props.onPreset(found);
-						}}
+			{props.presets.map((item) => (
+				<DropdownMenuRadioItem key={item.id} value={item.id}>
+					{messages[PRESET_LABEL[item.id]]}
+				</DropdownMenuRadioItem>
+			))}
+		</DropdownMenuRadioGroup>
+	);
+	const presetLabel = preset
+		? messages[PRESET_LABEL[preset]]
+		: messages.presetCustom;
+	return (
+		<MaterialToolbar
+			label={messages.tools}
+			variant="docked"
+			density={phone ? 'comfortable' : 'compact'}
+			overflow
+			moreSide={phone ? 'top' : 'bottom'}
+			moreLabel={messages.moreTools}
+			className="dv-toolbar"
+		>
+			<ToolbarGroup
+				label={messages.navigation}
+				choice="single"
+				priority="pinned"
+			>
+				{pick('scroll', messages.scroll, 'arrows-up-down')}
+				{pick('window', messages.windowLevel, 'sun')}
+				{pick('zoom', messages.zoom, 'magnifying-glass-plus')}
+				{pick('pan', messages.pan, 'hand')}
+			</ToolbarGroup>
+			<ToolbarSeparator />
+			<ToolbarGroup
+				label={messages.slice}
+				{...(phone ? {} : { priority: 'pinned' as const })}
+			>
+				<ToolbarButton
+					icon={<Icon name={props.cine.playing ? 'pause' : 'play'} />}
+					label={props.cine.playing ? messages.pause : messages.play}
+					aria-keyshortcuts="Enter"
+					disabled={disabled}
+					onClick={props.cine.onToggle}
+				/>
+				{props.keyImage ? (
+					<ToolbarToggle
+						icon={<Icon name="star" />}
+						label={
+							props.keyImage.marked
+								? messages.keyImageMarked
+								: messages.keyImage
+						}
+						pressed={props.keyImage.marked}
+						disabled={props.keyImage.disabled}
+						onPressedChange={props.keyImage.onMark}
 					/>
 				) : null}
-				<ToolButton
+			</ToolbarGroup>
+			{readOnly ? null : (
+				<>
+					<ToolbarSeparator />
+					<ToolbarGroup label={messages.measures} choice="single">
+						{pick('length', messages.length, 'ruler')}
+						{pick('angle', messages.angle, 'ruler-combined')}
+						{pick('roi', messages.roi, 'draw-polygon')}
+						<ToolbarButton
+							icon={<Icon name="eraser" />}
+							label={messages.clearMeasures}
+							disabled={disabled || !props.hasMeasures}
+							onClick={props.onClearMeasures}
+						/>
+					</ToolbarGroup>
+				</>
+			)}
+			{hasModes && props.modes ? (
+				<>
+					<ToolbarSeparator />
+					<ToolbarGroup label={messages.modes}>
+						{mode(props.modes.mpr, messages.mpr, 'cube')}
+						{mode(props.modes.compare, messages.compare, 'code-compare')}
+						{mode(props.modes.sync, messages.syncView, 'link')}
+					</ToolbarGroup>
+				</>
+			) : null}
+			<ToolbarSeparator />
+			<ToolbarGroup label={messages.imageGroup}>
+				{props.presets.length > 0 ? (
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<ToolbarItemSlot
+								label={messages.preset}
+								icon={<Icon name="sliders" />}
+								more={{
+									kind: 'submenu',
+									content: presetItems,
+									value: presetLabel,
+								}}
+							>
+								<IconButton
+									variant="ghost"
+									aria-label={`${messages.preset}: ${presetLabel}`}
+									tooltip={`${messages.preset}: ${presetLabel}`}
+									disabled={disabled}
+								>
+									<Icon name="sliders" />
+								</IconButton>
+							</ToolbarItemSlot>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent>{presetItems}</DropdownMenuContent>
+					</DropdownMenu>
+				) : null}
+				<ToolbarToggle
+					icon={<Icon name="circle-half-stroke" />}
 					label={messages.invert}
-					icon={<InvertIcon />}
 					pressed={props.invert}
 					disabled={disabled}
-					onClick={props.onInvert}
+					onPressedChange={props.onInvert}
 				/>
-				<ToolButton
+				<ToolbarButton
+					icon={<Icon name="rotate-left" />}
 					label={messages.reset}
-					icon={<ResetIcon />}
 					disabled={disabled}
 					onClick={props.onReset}
 				/>
-			</fieldset>
+			</ToolbarGroup>
 			{props.download ? (
-				<button
-					type="button"
-					className="dv-btn dv-btn--filled dv-download"
-					data-roving=""
-					title={messages.download}
-					aria-busy={props.download.busy}
-					disabled={disabled || props.download.busy}
-					onClick={props.download.onDownload}
-				>
-					<DownloadIcon />
-					<span className="dv-download-label">{messages.download}</span>
-				</button>
+				<>
+					<ToolbarSeparator />
+					<ToolbarButton
+						icon={<Icon name="download" />}
+						label={messages.download}
+						disabled={disabled || props.download.busy}
+						onClick={props.download.onDownload}
+					/>
+				</>
 			) : null}
-			{readOnly ? (
-				<span className="dv-badge dv-badge--toolbar">{messages.readOnly}</span>
+			{readOnly && !phone ? (
+				<ToolbarGroup label={messages.readOnly} priority="pinned">
+					<ToolbarItemSlot
+						label={messages.readOnly}
+						fit={false}
+						more={{ kind: 'none' }}
+					>
+						<Badge
+							className="dv-badge--toolbar"
+							variant="soft"
+							icon={<Icon name="lock" />}
+						>
+							{messages.readOnly}
+						</Badge>
+					</ToolbarItemSlot>
+				</ToolbarGroup>
 			) : null}
-		</div>
+		</MaterialToolbar>
 	);
 }

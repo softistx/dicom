@@ -31,9 +31,39 @@ import { ViewScreen } from './view-screen';
 
 type Layout = 'stack' | 'mpr' | 'compare';
 
+/** A key image the reader marked: kept so the panel can list and revisit it. */
+interface KeyEntry {
+	id: string;
+	seriesInstanceUid: string;
+	/** 0-based position in the stack. */
+	index: number;
+	image: Blob;
+	window?: { width: number; center: number };
+}
+
 /** The viewer. Import it through the package root, which loads this file on demand. */
 export default function DicomViewerView(props: DicomViewerProps) {
-	const { dicomWebRoot, getTicket, studies, readOnly = false, header } = props;
+	const {
+		dicomWebRoot,
+		getTicket,
+		studies,
+		readOnly = false,
+		header,
+		chrome,
+	} = props;
+	const dark = chrome === 'dark';
+	const rootRef = useRef<HTMLDivElement>(null);
+	const [phone, setPhone] = useState(false);
+	const [studiesOpen, setStudiesOpen] = useState(false);
+	useEffect(() => {
+		const element = rootRef.current;
+		if (!element || typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(([entry]) => {
+			if (entry) setPhone(entry.contentRect.width <= 480);
+		});
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
 	const messages = useMemo(
 		() => resolveMessages(props.messages),
 		[props.messages],
@@ -68,7 +98,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 	toolRef.current = tool;
 	const readOnlyRef = useRef(readOnly);
 	readOnlyRef.current = readOnly;
-	const [keyImages, setKeyImages] = useState<ReadonlySet<string>>(new Set());
+	const [keyImages, setKeyImages] = useState<readonly KeyEntry[]>([]);
 
 	const mprEnabled = props.mpr ?? !readOnly;
 	const compareEnabled = props.compare ?? !readOnly;
@@ -244,7 +274,16 @@ export default function DicomViewerView(props: DicomViewerProps) {
 			const image = await controller.capture(
 				labels.map(({ text, x, y }) => ({ text, x, y })),
 			);
-			setKeyImages((previous) => new Set(previous).add(keyId));
+			setKeyImages((previous) => [
+				...previous.filter((entry) => entry.id !== keyId),
+				{
+					id: keyId,
+					seriesInstanceUid: series.seriesInstanceUid,
+					index: frame.index,
+					image,
+					...(win ? { window: win } : {}),
+				},
+			]);
 			onKeyImageRef.current?.({
 				studyInstanceUid: series.studyInstanceUid,
 				seriesInstanceUid: series.seriesInstanceUid,
@@ -288,7 +327,11 @@ export default function DicomViewerView(props: DicomViewerProps) {
 			? {
 					mpr: {
 						on: mprOn,
-						unavailable: reformat ? null : messages.mprUnavailable,
+						unavailable: !series
+							? messages.loading
+							: reformat
+								? null
+								: messages.mprUnavailable,
 						onToggle: () => pickLayout('mpr'),
 					},
 				}
@@ -297,7 +340,11 @@ export default function DicomViewerView(props: DicomViewerProps) {
 			? {
 					compare: {
 						on: comparing,
-						unavailable: partner ? null : messages.compareUnavailable,
+						unavailable: !series
+							? messages.loading
+							: partner
+								? null
+								: messages.compareUnavailable,
 						onToggle: () => pickLayout('compare'),
 					},
 					sync: comparing
@@ -325,6 +372,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 			error={error}
 			onRetry={loader.retry}
 			readOnly={readOnly}
+			onOpenStudies={() => setStudiesOpen(true)}
 			planes={
 				mprOn ? (
 					<MprPlanes
@@ -341,7 +389,12 @@ export default function DicomViewerView(props: DicomViewerProps) {
 
 	return (
 		<div
-			className={props.className ? `dv ${props.className}` : 'dv'}
+			ref={rootRef}
+			className={['dv', dark ? 'dark' : '', props.className ?? '']
+				.filter(Boolean)
+				.join(' ')}
+			data-theme={dark ? 'dark' : undefined}
+			data-chrome={dark ? 'dark' : undefined}
 			data-read-only={readOnly || undefined}
 		>
 			{header ? <div className="dv-header">{header}</div> : null}
@@ -355,7 +408,10 @@ export default function DicomViewerView(props: DicomViewerProps) {
 					currentStudy={currentStudy}
 					activeStudy={activeStudy}
 					onStudy={setActiveStudy}
-					pending={loading || error !== null}
+					loading={loading}
+					open={studiesOpen}
+					onOpenChange={setStudiesOpen}
+					dark={dark}
 					measures={
 						readOnly
 							? undefined
@@ -368,6 +424,18 @@ export default function DicomViewerView(props: DicomViewerProps) {
 									},
 									onDelete: (item) =>
 										controllerRef.current?.tools.removeMeasure(item.id),
+								}
+					}
+					keys={
+						readOnly || !props.onKeyImage
+							? undefined
+							: {
+									items: keyImages.filter(
+										(entry) =>
+											entry.seriesInstanceUid === series?.seriesInstanceUid,
+									),
+									onShow: (entry) =>
+										controllerRef.current?.scrollTo(entry.index),
 								}
 					}
 					compare={
@@ -385,100 +453,116 @@ export default function DicomViewerView(props: DicomViewerProps) {
 				/>
 
 				<div className="dv-main">
-					<Toolbar
-						messages={messages}
-						tool={tool}
-						onTool={pickTool}
-						readOnly={readOnly}
-						presets={presetsFor(series?.modality)}
-						window={frame.window}
-						onPreset={(preset) =>
-							controllerRef.current?.tools.windowTo(preset.width, preset.center)
-						}
-						invert={frame.invert}
-						onInvert={() => controllerRef.current?.tools.toggleInvert()}
-						onReset={() => controllerRef.current?.tools.reset()}
-						onClearMeasures={() => controllerRef.current?.tools.clearMeasures()}
-						hasMeasures={measures.length > 0}
-						disabled={frame.count === 0}
-						modes={modes}
-						download={
-							onRequestDownload
-								? { busy: downloading, onDownload: () => void download() }
-								: undefined
-						}
-					/>
-
-					<div
-						className="dv-views"
-						data-layout={comparing ? 'compare' : 'solo'}
-					>
-						<div className={comparing ? 'dv-pane' : 'dv-solo'}>
-							{comparing ? (
-								<div className="dv-pane-head">
-									<span className="dv-pane-title">
-										{studies.find(
-											(study) => study.studyInstanceUid === activeStudy,
-										)?.label ?? messages.studies}
-									</span>
-								</div>
-							) : null}
-							{mainScreen}
-						</div>
-						{comparing ? (
-							<div className="dv-pane">
-								<div className="dv-pane-head">
-									{priors.length > 1 ? (
-										<SelectField
-											className="dv-prior"
-											size="sm"
-											aria-label={messages.priorStudy}
-											value={partner?.studyInstanceUid}
-											options={priors.map((study) => ({
-												value: study.studyInstanceUid,
-												label: study.label ?? study.studyInstanceUid,
-											}))}
-											onValueChange={setPriorUid}
-										/>
-									) : (
-										<span className="dv-pane-title">
-											{partner?.label ?? messages.priorStudy}
-										</span>
-									)}
-								</div>
-								<ViewScreen
-									messages={messages}
-									canvasRef={priorCanvasRef}
-									label={messages.priorStudy}
-									onKeyDown={onPriorKeyDown}
-									series={prior.series}
-									frame={prior.frame}
-									loading={prior.loading}
-									error={prior.error}
-									onRetry={prior.retry}
-									readOnly
-								/>
-							</div>
-						) : null}
+					<div className="dv-bar">
+						<Toolbar
+							messages={messages}
+							tool={tool}
+							onTool={pickTool}
+							readOnly={readOnly}
+							presets={presetsFor(series?.modality)}
+							window={frame.window}
+							onPreset={(preset) =>
+								controllerRef.current?.tools.windowTo(
+									preset.width,
+									preset.center,
+								)
+							}
+							invert={frame.invert}
+							onInvert={() => controllerRef.current?.tools.toggleInvert()}
+							onReset={() => controllerRef.current?.tools.reset()}
+							onClearMeasures={() =>
+								controllerRef.current?.tools.clearMeasures()
+							}
+							hasMeasures={measures.length > 0}
+							disabled={frame.count === 0}
+							modes={modes}
+							phone={phone}
+							cine={{
+								playing: frame.playing,
+								onToggle: () => controllerRef.current?.cine.toggle(),
+							}}
+							keyImage={
+								readOnly || !props.onKeyImage
+									? undefined
+									: {
+											marked: keyImages.some((entry) => entry.id === keyId),
+											disabled: !current || capturing,
+											onMark: () => void markKeyImage(),
+										}
+							}
+							download={
+								onRequestDownload
+									? { busy: downloading, onDownload: () => void download() }
+									: undefined
+							}
+						/>
 					</div>
 
-					<SliceRow
-						messages={messages}
-						index={frame.index}
-						count={frame.count}
-						onScrollTo={(index) => controllerRef.current?.scrollTo(index)}
-						playing={frame.playing}
-						onTogglePlay={() => controllerRef.current?.cine.toggle()}
-						keyImage={
-							readOnly || !props.onKeyImage
-								? undefined
-								: {
-										marked: keyImages.has(keyId),
-										disabled: !current || capturing,
-										onMark: () => void markKeyImage(),
-									}
-						}
-					/>
+					<div
+						className="dv-stage"
+						data-layout={comparing ? 'compare' : 'solo'}
+					>
+						<div
+							className="dv-views"
+							data-layout={comparing ? 'compare' : 'solo'}
+						>
+							<div className={comparing ? 'dv-pane' : 'dv-solo'}>
+								{comparing ? (
+									<div className="dv-pane-head">
+										<span className="dv-pane-title">
+											{studies.find(
+												(study) => study.studyInstanceUid === activeStudy,
+											)?.label ?? messages.studies}
+										</span>
+									</div>
+								) : null}
+								{mainScreen}
+							</div>
+							{comparing ? (
+								<div className="dv-pane">
+									<div className="dv-pane-head">
+										{priors.length > 1 ? (
+											<SelectField
+												className="dv-prior"
+												size="sm"
+												aria-label={messages.priorStudy}
+												value={partner?.studyInstanceUid}
+												options={priors.map((study) => ({
+													value: study.studyInstanceUid,
+													label: study.label ?? study.studyInstanceUid,
+												}))}
+												onValueChange={setPriorUid}
+											/>
+										) : (
+											<span className="dv-pane-title">
+												{partner?.label ?? messages.priorStudy}
+											</span>
+										)}
+									</div>
+									<ViewScreen
+										messages={messages}
+										canvasRef={priorCanvasRef}
+										label={messages.priorStudy}
+										onKeyDown={onPriorKeyDown}
+										series={prior.series}
+										frame={prior.frame}
+										loading={prior.loading}
+										error={prior.error}
+										onRetry={prior.retry}
+										readOnly
+										pane
+									/>
+								</div>
+							) : null}
+						</div>
+
+						<SliceRow
+							messages={messages}
+							index={frame.index}
+							count={frame.count}
+							onScrollTo={(index) => controllerRef.current?.scrollTo(index)}
+						/>
+					</div>
 				</div>
 			</div>
 		</div>

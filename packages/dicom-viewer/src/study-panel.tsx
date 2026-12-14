@@ -1,27 +1,56 @@
+import {
+	EmptyState,
+	Icon,
+	IconButton,
+	ListTile,
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+	Skeleton,
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from '@softistx/material/components';
 import type { ReactElement } from 'react';
-import { useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SeriesSummary } from './dicomweb';
 import { formatMeasurement } from './format-measure';
-import {
-	AngleIcon,
-	ChevronIcon,
-	ClockIcon,
-	CompareIcon,
-	LayersIcon,
-	LengthIcon,
-	RoiIcon,
-	RulerIcon,
-	TrashIcon,
-} from './icons';
 import type { ViewerMeasurement, ViewerMessages, ViewerStudy } from './types';
 
-type Tab = 'series' | 'priors' | 'measures';
+type Tab = 'series' | 'priors' | 'measures' | 'keys';
 
 const KIND_ICON = {
-	length: <LengthIcon />,
-	angle: <AngleIcon />,
-	roi: <RoiIcon />,
+	length: <Icon name="ruler" />,
+	angle: <Icon name="ruler-combined" />,
+	roi: <Icon name="draw-polygon" />,
 } as const;
+
+/** A key image of the series on screen, as the panel lists it. */
+export interface KeyItem {
+	id: string;
+	/** 0-based position in the stack. */
+	index: number;
+	image: Blob;
+	window?: { width: number; center: number };
+}
+
+/** The thumbnail of a key image, from the PNG the host also received. */
+function KeyThumb({ image }: { image: Blob }) {
+	const [url, setUrl] = useState<string>();
+	useEffect(() => {
+		const next = URL.createObjectURL(image);
+		setUrl(next);
+		return () => URL.revokeObjectURL(next);
+	}, [image]);
+	return url ? (
+		<img className="dv-key-thumb" src={url} alt="" />
+	) : (
+		<Icon name="star" />
+	);
+}
 
 interface StudyPanelProps {
 	messages: ViewerMessages;
@@ -32,8 +61,13 @@ interface StudyPanelProps {
 	currentStudy: string | undefined;
 	activeStudy: string | undefined;
 	onStudy(uid: string): void;
-	/** True while the series are loading or failed: no "empty" message then. */
-	pending: boolean;
+	/** True while the series list is being fetched: the rows are placeholders. */
+	loading: boolean;
+	/** The study sheet (phone), controlled so the image's chip can open it. */
+	open: boolean;
+	onOpenChange(open: boolean): void;
+	/** Dark chrome: the portaled sheet wears the same scope as the viewer. */
+	dark?: boolean;
 	/** The measurements of the series on screen; absent in read-only mode. */
 	measures?:
 		| {
@@ -42,6 +76,13 @@ interface StudyPanelProps {
 				imageOf(measurement: ViewerMeasurement): number | null;
 				onShow(measurement: ViewerMeasurement): void;
 				onDelete(measurement: ViewerMeasurement): void;
+		  }
+		| undefined;
+	/** The key images marked in the series on screen; absent in read-only mode. */
+	keys?:
+		| {
+				items: readonly KeyItem[];
+				onShow(entry: KeyItem): void;
 		  }
 		| undefined;
 	/** Comparison with a prior: absent when the host turned it off. */
@@ -56,188 +97,239 @@ interface StudyPanelProps {
 
 /**
  * The left panel: the series of the study on screen, its priors and its measures. On a
- * phone it folds into one line (a disclosure) so the image keeps the screen.
+ * phone it folds into one bar that opens the same content in a bottom sheet, so the
+ * image keeps the screen.
  */
 export function StudyPanel(props: StudyPanelProps) {
-	const { messages, seriesList, activeSeries, studies, measures } = props;
-	const baseId = useId();
+	const { messages, seriesList, activeSeries, studies, measures, keys } = props;
 	const [tab, setTab] = useState<Tab>('series');
-	const [open, setOpen] = useState(false);
-	const tabId = (name: Tab) => `${baseId}-tab-${name}`;
-	const panelId = `${baseId}-panel`;
-	const bodyId = `${baseId}-body`;
+	const { open, onOpenChange: setOpen } = props;
 	const others = studies.filter(
 		(study) => study.studyInstanceUid !== props.activeStudy,
 	);
-	const tabs: Tab[] = measures
-		? ['series', 'priors', 'measures']
-		: ['series', 'priors'];
+	const tabs: Tab[] = [
+		'series',
+		'priors',
+		...(measures ? (['measures'] as const) : []),
+		...(keys ? (['keys'] as const) : []),
+	];
 	const label: Record<Tab, string> = {
 		series: messages.series,
 		priors: messages.priors,
 		measures: messages.measures,
+		keys: messages.keyImages,
 	};
 	const icon: Record<Tab, ReactElement> = {
-		series: <LayersIcon />,
-		priors: <ClockIcon />,
-		measures: <RulerIcon />,
+		series: <Icon name="layer-group" />,
+		priors: <Icon name="clock-rotate-left" />,
+		measures: <Icon name="ruler" />,
+		keys: <Icon name="star" />,
+	};
+	const counts: Record<Tab, number | undefined> = {
+		series: props.loading ? undefined : seriesList.length,
+		priors: others.length,
+		measures: measures?.items.length,
+		keys: keys?.items.length,
 	};
 	const summary =
 		seriesList.find((item) => item.seriesInstanceUid === activeSeries)
 			?.description || messages.studies;
 
-	return (
-		<aside className="dv-panel" aria-label={messages.studies} data-open={open}>
-			<button
-				type="button"
-				className="dv-panel-toggle"
-				aria-expanded={open}
-				aria-controls={bodyId}
-				onClick={() => setOpen((now) => !now)}
-			>
-				<LayersIcon />
-				<span className="dv-panel-summary">{summary}</span>
-				<span className="dv-panel-chevron" data-open={open}>
-					<ChevronIcon />
-				</span>
-			</button>
-			<div id={bodyId} className="dv-panel-body">
-				<div className="dv-tabs" role="tablist" aria-label={messages.studies}>
-					{tabs.map((name) => (
-						<button
-							key={name}
-							id={tabId(name)}
-							type="button"
-							role="tab"
-							className="dv-tab"
-							aria-selected={tab === name}
-							aria-controls={panelId}
-							onClick={() => setTab(name)}
-						>
-							{icon[name]}
-							{label[name]}
-							{name === 'measures' && measures && measures.items.length > 0 ? (
-								<span className="dv-tab-count">{measures.items.length}</span>
-							) : null}
-						</button>
-					))}
-				</div>
-				<div
-					id={panelId}
-					role="tabpanel"
-					aria-labelledby={tabId(tab)}
-					className="dv-tabpanel"
-				>
-					{tab === 'series' ? (
-						seriesList.length === 0 && !props.pending ? (
-							<p className="dv-empty">{messages.empty}</p>
-						) : (
-							<ul className="dv-list">
-								{seriesList.map((item) => (
-									<li key={item.seriesInstanceUid}>
-										<button
-											type="button"
-											className="dv-item"
-											aria-current={item.seriesInstanceUid === activeSeries}
-											onClick={() => {
-												props.onSeries(item.seriesInstanceUid);
-												setOpen(false);
-											}}
-										>
-											<span className="dv-item-title">
-												{item.description || item.modality}
-											</span>
-											<span className="dv-item-meta">
-												{item.modality}
-												{item.instanceCount !== null
-													? ` · ${item.instanceCount}`
-													: ''}
-											</span>
-										</button>
-									</li>
-								))}
-							</ul>
-						)
-					) : tab === 'priors' ? (
-						others.length === 0 ? (
-							<p className="dv-empty">{messages.noPriors}</p>
-						) : (
-							<ul className="dv-list">
-								{others.map((study) => (
-									<li key={study.studyInstanceUid} className="dv-row">
-										<button
-											type="button"
-											className="dv-item"
-											onClick={() => {
-												props.onStudy(study.studyInstanceUid);
-												setTab('series');
-											}}
-										>
-											<span className="dv-item-title">
-												{study.label ?? study.studyInstanceUid}
-											</span>
-										</button>
-										{props.compare ? (
-											<button
-												type="button"
-												className="dv-btn dv-btn--icon dv-tool"
+	const content = (closeOnPick: boolean) => (
+		<Tabs
+			value={tab}
+			onValueChange={(next) => setTab(next as Tab)}
+			className="dv-tabs"
+		>
+			<TabsList aria-label={messages.studies}>
+				{tabs.map((name) => (
+					<TabsTrigger
+						key={name}
+						value={name}
+						icon={icon[name]}
+						{...(counts[name] === undefined ? {} : { count: counts[name] })}
+					>
+						{label[name]}
+					</TabsTrigger>
+				))}
+			</TabsList>
+			<TabsContent value="series" className="dv-tabpanel">
+				{props.loading && seriesList.length === 0 ? (
+					<div
+						className="dv-skeleton"
+						role="status"
+						aria-label={messages.loading}
+					>
+						{[0, 1, 2, 3].map((row) => (
+							<div key={row} className="dv-skeleton-row">
+								<Skeleton className="dv-skeleton-icon" />
+								<div className="dv-skeleton-text">
+									<Skeleton className="dv-skeleton-line" />
+									<Skeleton className="dv-skeleton-line dv-skeleton-line--short" />
+								</div>
+							</div>
+						))}
+					</div>
+				) : seriesList.length === 0 ? null : (
+					<ul className="dv-list">
+						{seriesList.map((item) => (
+							<ListTile
+								as="li"
+								key={item.seriesInstanceUid}
+								size="sm"
+								leading={<Icon name="layer-group" />}
+								title={item.description || item.modality}
+								subtitle={`${item.modality}${item.instanceCount !== null ? ` · ${item.instanceCount}` : ''}`}
+								selected={item.seriesInstanceUid === activeSeries}
+								onClick={() => {
+									props.onSeries(item.seriesInstanceUid);
+									if (closeOnPick) setOpen(false);
+								}}
+							/>
+						))}
+					</ul>
+				)}
+			</TabsContent>
+			<TabsContent value="priors" className="dv-tabpanel">
+				{others.length === 0 ? (
+					<EmptyState size="compact" kind="empty" title={messages.noPriors} />
+				) : (
+					<ul className="dv-list">
+						{others.map((study) => {
+							const name = study.label ?? study.studyInstanceUid;
+							return (
+								<ListTile
+									as="li"
+									key={study.studyInstanceUid}
+									size="sm"
+									leading={<Icon name="clock-rotate-left" />}
+									title={name}
+									onClick={() => {
+										props.onStudy(study.studyInstanceUid);
+										setTab('series');
+									}}
+									actions={
+										props.compare ? (
+											<IconButton
+												variant="ghost"
+												size="sm"
 												aria-pressed={
 													props.compare.active &&
 													props.compare.prior === study.studyInstanceUid
 												}
-												aria-label={`${messages.compare}: ${study.label ?? study.studyInstanceUid}`}
-												title={messages.compare}
-												onClick={() =>
-													props.compare?.onCompare(study.studyInstanceUid)
-												}
+												aria-label={`${messages.compare}: ${name}`}
+												tooltip={`${messages.compare}: ${name}`}
+												onClick={() => {
+													props.compare?.onCompare(study.studyInstanceUid);
+													if (closeOnPick) setOpen(false);
+												}}
 											>
-												<CompareIcon />
-											</button>
-										) : null}
-									</li>
-								))}
-							</ul>
-						)
-					) : measures && measures.items.length === 0 ? (
-						<p className="dv-empty">{messages.noMeasures}</p>
+												<Icon name="code-compare" />
+											</IconButton>
+										) : undefined
+									}
+								/>
+							);
+						})}
+					</ul>
+				)}
+			</TabsContent>
+			{measures ? (
+				<TabsContent value="measures" className="dv-tabpanel">
+					{measures.items.length === 0 ? (
+						<EmptyState
+							size="compact"
+							kind="empty"
+							title={messages.noMeasures}
+						/>
 					) : (
 						<ul className="dv-list">
-							{measures?.items.map((item) => {
+							{measures.items.map((item) => {
 								const image = measures.imageOf(item);
 								return (
-									<li key={item.id} className="dv-row">
-										<button
-											type="button"
-											className="dv-item"
-											title={messages.showImage}
-											onClick={() => measures.onShow(item)}
-										>
-											<span className="dv-item-title dv-measure-value">
-												{KIND_ICON[item.kind]}
-												{formatMeasurement(item)}
-											</span>
-											{image === null ? null : (
-												<span className="dv-item-meta">
-													{messages.image} {image}
-												</span>
-											)}
-										</button>
-										<button
-											type="button"
-											className="dv-btn dv-btn--icon dv-tool"
-											aria-label={messages.deleteMeasure}
-											title={messages.deleteMeasure}
-											onClick={() => measures.onDelete(item)}
-										>
-											<TrashIcon />
-										</button>
-									</li>
+									<ListTile
+										as="li"
+										key={item.id}
+										size="sm"
+										leading={KIND_ICON[item.kind]}
+										title={formatMeasurement(item)}
+										subtitle={
+											image === null ? undefined : `${messages.image} ${image}`
+										}
+										onClick={() => {
+											measures.onShow(item);
+											if (closeOnPick) setOpen(false);
+										}}
+										actions={
+											<IconButton
+												variant="ghost"
+												size="sm"
+												aria-label={messages.deleteMeasure}
+												tooltip={messages.deleteMeasure}
+												onClick={() => measures.onDelete(item)}
+											>
+												<Icon name="trash" />
+											</IconButton>
+										}
+									/>
 								);
 							})}
 						</ul>
 					)}
-				</div>
-			</div>
+				</TabsContent>
+			) : null}
+			{keys ? (
+				<TabsContent value="keys" className="dv-tabpanel">
+					{keys.items.length === 0 ? (
+						<EmptyState
+							size="compact"
+							kind="empty"
+							title={messages.noKeyImages}
+						/>
+					) : (
+						<ul className="dv-list">
+							{keys.items.map((item) => (
+								<ListTile
+									as="li"
+									key={item.id}
+									size="sm"
+									leading={<KeyThumb image={item.image} />}
+									title={`${messages.image} ${item.index + 1}`}
+									subtitle={
+										item.window
+											? `W ${item.window.width} L ${item.window.center}`
+											: undefined
+									}
+									onClick={() => {
+										keys.onShow(item);
+										if (closeOnPick) setOpen(false);
+									}}
+								/>
+							))}
+						</ul>
+					)}
+				</TabsContent>
+			) : null}
+		</Tabs>
+	);
+
+	return (
+		<aside className="dv-panel" aria-label={messages.studies}>
+			<div className="dv-panel-body">{content(false)}</div>
+			<Sheet open={open} onOpenChange={setOpen}>
+				<SheetContent
+					side="bottom"
+					className={props.dark ? 'dv-sheet dark' : 'dv-sheet'}
+					data-chrome={props.dark ? 'dark' : undefined}
+					withCloseButton
+				>
+					<SheetHeader>
+						<SheetTitle>{messages.studies}</SheetTitle>
+						<SheetDescription className="dv-sr">{summary}</SheetDescription>
+					</SheetHeader>
+					<div className="dv-sheet-body">{content(true)}</div>
+				</SheetContent>
+			</Sheet>
 		</aside>
 	);
 }
