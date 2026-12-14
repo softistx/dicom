@@ -12,7 +12,7 @@ import { keyAction } from './keys';
 import { type AnnotationLike, toMeasurement } from './measurements';
 import { resolveMessages } from './messages';
 import { presetsFor } from './presets';
-import type { ReadingTool } from './reading-tools';
+import { MEASURE_TOOLS, type ReadingTool } from './reading-tools';
 import { SliceRow } from './slice-row';
 import { StudyPanel } from './study-panel';
 import { createTicketSession } from './ticket';
@@ -131,7 +131,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 		controllerRef.current?.tools.setReadOnly(readOnly);
 		if (readOnly)
 			setTool((now) =>
-				['length', 'angle', 'roi'].includes(now) ? 'scroll' : now,
+				MEASURE_TOOLS.includes(now) ? 'scroll' : now,
 			);
 	}, [readOnly, controllerRef, loader.activeSeries]);
 

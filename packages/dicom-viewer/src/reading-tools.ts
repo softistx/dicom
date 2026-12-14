@@ -83,6 +83,9 @@ export function createReadingTools(
 				color: colour,
 				colorHighlighted: colour,
 				colorSelected: colour,
+				lineWidth: '2',
+				lineWidthHighlighted: '2',
+				lineWidthSelected: '2',
 			},
 		});
 	}
