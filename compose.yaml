@@ -97,6 +97,15 @@ services:
       CLAVIX_AUDIENCE: ${CLAVIX_AUDIENCE:-}
       # AE title to organisation, for the events of a study with no worklist entry.
       AE_ORGANIZATIONS: ${AE_ORGANIZATIONS:-{\}}
+      # HTJ2K transcoding of stable studies: one bounded encoder at a time, niced,
+      # with a CPU-seconds and an address-space limit per frame (docs/htj2k.md).
+      HTJ2K_ENABLED: ${HTJ2K_ENABLED:-true}
+      HTJ2K_CONCURRENCY: ${HTJ2K_CONCURRENCY:-1}
+      HTJ2K_FRAME_TIMEOUT_MS: ${HTJ2K_FRAME_TIMEOUT_MS:-60000}
+      HTJ2K_JOB_TIMEOUT_MS: ${HTJ2K_JOB_TIMEOUT_MS:-3600000}
+      HTJ2K_CPU_SECONDS: ${HTJ2K_CPU_SECONDS:-120}
+      HTJ2K_MEMORY_MB: ${HTJ2K_MEMORY_MB:-768}
+      HTJ2K_NICE: ${HTJ2K_NICE:-10}
     ports:
       - '127.0.0.1:${DICOM_SERVER_PORT:-3000}:3000'
     # The worklist entries (.wl files) Orthanc's Worklists plugin serves.
@@ -107,8 +116,9 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '1'
-          memory: 512M
+          # The gateway plus one niced encoder (a frame can hold tens of MB while it encodes).
+          cpus: '1.5'
+          memory: 1G
     # Liveness (/live), not /health: a dependency that is down is /health's to
     # report and must not make the container restart.
     healthcheck:
