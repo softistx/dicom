@@ -265,6 +265,14 @@
 	font-size: 0.75rem;
 }
 
+.dv-download {
+	margin-inline-start: auto;
+}
+
+.dv-download + .dv-badge {
+	margin-inline-start: 0.5rem;
+}
+
 .dv-screen {
 	position: relative;
 	flex: 1 1 0;
@@ -517,6 +525,20 @@
 
 	.dv-badge--toolbar {
 		display: none;
+	}
+
+	/* Short of room the download keeps its icon; the label stays its accessible name. */
+	.dv-download {
+		padding: 0;
+	}
+
+	.dv-download-label {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 
 	.dv-badge--screen {

@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import {
 	AngleIcon,
 	CompareIcon,
+	DownloadIcon,
 	InvertIcon,
 	LengthIcon,
 	LinkIcon,
@@ -35,6 +36,8 @@ interface ToolbarProps {
 	onClearMeasures(): void;
 	hasMeasures: boolean;
 	disabled: boolean;
+	/** The host's download action; absent when the host gave none. */
+	download?: { busy: boolean; onDownload(): void } | undefined;
 	/** The layout buttons; a mode the host did not enable is absent. */
 	modes?: {
 		mpr?: ModeButton | undefined;
@@ -259,6 +262,20 @@ export function Toolbar(props: ToolbarProps) {
 					onClick={props.onReset}
 				/>
 			</fieldset>
+			{props.download ? (
+				<button
+					type="button"
+					className="dv-btn dv-btn--filled dv-download"
+					data-roving=""
+					title={messages.download}
+					aria-busy={props.download.busy}
+					disabled={disabled || props.download.busy}
+					onClick={props.download.onDownload}
+				>
+					<DownloadIcon />
+					<span className="dv-download-label">{messages.download}</span>
+				</button>
+			) : null}
 			{readOnly ? (
 				<span className="dv-badge dv-badge--toolbar">{messages.readOnly}</span>
 			) : null}

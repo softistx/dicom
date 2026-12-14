@@ -193,3 +193,11 @@ export const RulerIcon = () => (
 		<path d="m8 12 2 2m1-5 2 2" />
 	</Icon>
 );
+
+export const DownloadIcon = () => (
+	<Icon>
+		<path d="M12 4v11" />
+		<path d="m7 11 5 5 5-5" />
+		<path d="M5 20h14" />
+	</Icon>
+);

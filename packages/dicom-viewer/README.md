@@ -2,7 +2,7 @@
 
 A React DICOM viewer on Cornerstone3D. Published with restricted access on npm, since it builds on a private package (`@softistx/material`, a required peer `>=3.435.1`: the toolbar, the presets select and the series panel are material components). Part of [softistx/dicom](https://github.com/softistx/dicom).
 
-Status: stack viewport, tools, windowing, cine, measurements, MPR and comparison with priors. Key images and the read-only polish follow. See the [plan](../../docs/plan.md).
+Status: stack viewport, tools, windowing, cine, measurements, MPR and comparison with priors, key images, read-only mode and the download action. See the [plan](../../docs/plan.md).
 
 ## Use
 
@@ -26,7 +26,7 @@ import '@softistx/dicom-viewer/styles.css';
 - `dicomWebRoot`: the DICOMweb root, the app's relay route (same origin).
 - `getTicket({ reason, previous })`: returns `{ ticket, expiresAt? }`. `reason` is `initial`, `expiring` or `rejected`. It is called again after a 401, once per rejected ticket (concurrent calls are shared), and its value goes in the `X-Dicom-Ticket` header of every request.
 - `studies`: the current study plus priors.
-- `onKeyImage`, `onMeasurementsChange`, `onError`, `readOnly`, `mpr`, `compare`, `header`, `messages`, `className`.
+- `onKeyImage`, `onRequestDownload`, `onMeasurementsChange`, `onError`, `readOnly`, `mpr`, `compare`, `header`, `messages`, `className`.
 
 ## Reading tools
 
@@ -50,7 +50,26 @@ Keyboard (only arrows, paging keys, Enter, Escape and modifier combinations; no 
 | Alt + Left, Alt + Right | window width |
 | Alt + Shift + Up, Alt + Shift + Down | window centre |
 
-`readOnly` keeps the viewing tools (scroll, window/level, zoom, pan, presets, invert) and hides the measures, the key image and sending; a "Read only" badge shows in the viewport on a phone.
+## Key images, read-only and download
+
+```tsx
+<DicomViewer
+  /* … */
+  onKeyImage={async ({ image, ...references }) => {
+    // image: a PNG Blob of the viewport as seen, annotations included
+    await attachToReport(references, image);
+  }}
+  readOnly={isPatientPortal}
+  onRequestDownload={async (studyInstanceUid) => {
+    // your BFF mints a `download` ticket (the viewer never does) and starts the archive download
+    window.location.assign(await downloadUrlFor(studyInstanceUid));
+  }}
+/>
+```
+
+- **Key image**: the star under the image (in the slider row) marks the slice on screen. `onKeyImage` receives `{ studyInstanceUid, seriesInstanceUid, sopInstanceUid, frame, windowCenter, windowWidth, image }`: `frame` is 1-based inside the instance, `windowCenter` and `windowWidth` are the window the reader saw, and `image` is an `image/png` `Blob` of the rendered viewport with its measurements and their values drawn in. In an MPR layout the image is the axial plane. Without `onKeyImage` no star is shown.
+- **`readOnly`** keeps the viewing tools (scroll, window/level, presets, zoom, pan, invert, cine, layout) and hides the measures, the star and sending. MPR and comparison stay off unless the host sets `mpr` / `compare`. A "Read-only" badge shows in the toolbar, and over the image on a phone.
+- **Download**: a filled "Download" button ends the toolbar (an icon alone in a narrow viewer) when the host passes `onRequestDownload(studyInstanceUid)`. The host asks its server for a `download` ticket and starts the archive download; the viewer never mints tickets and holds no archive. The button is busy until the promise settles, and a rejection reaches `onError`. It works in read-only mode too, since it changes nothing.
 
 Measurements live in Cornerstone's process-wide annotation state, so they belong to the one viewer of the page and are cleared when the series changes or the viewer unmounts.
 
