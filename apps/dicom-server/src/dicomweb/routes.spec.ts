@@ -450,3 +450,58 @@ describe('DICOMweb gateway hardening', () => {
 		expect(t.calls).toHaveLength(2);
 	});
 });
+
+describe('DICOMweb gateway retrieve links', () => {
+	const instance = `studies/${A}/series/${SERIES}/instances/${INSTANCE}`;
+	const orthancDoc = [
+		{
+			['00081190']: {
+				vr: 'UR',
+				['Value']: [`http://orthanc:8042/dicom-web/studies/${A}`],
+			},
+			['7FE00010']: {
+				vr: 'OB',
+				['BulkDataURI']: `http://orthanc:8042/dicom-web/${instance}/bulk/7fe00010`,
+			},
+		},
+	];
+	const json = () =>
+		new Response(JSON.stringify(orthancDoc), {
+			headers: { 'content-type': 'application/dicom+json' },
+		});
+
+	it('rewrites BulkDataURI and RetrieveURL in metadata to gateway paths', async () => {
+		const t = build(json);
+		const { ticket } = await t.issue();
+		const response = await t.get(`${instance}/metadata`, ticket, {
+			headers: { range: 'bytes=0-9' },
+		});
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('application/dicom+json');
+		const text = await response.text();
+		expect(text).not.toContain('orthanc');
+		expect(text).toContain(`"/v1/dicomweb/${instance}/bulk/7fe00010"`);
+		expect(t.calls[0]?.headers?.range).toBeUndefined();
+	});
+
+	it('rewrites the links of a search over the ticket studies', async () => {
+		const t = build(json);
+		const { ticket } = await t.issue();
+		const response = await t.get('studies', ticket);
+		expect(response.status).toBe(200);
+		const text = await response.text();
+		expect(text).not.toContain('orthanc');
+		expect(text).toContain(`/v1/dicomweb/studies/${A}`);
+	});
+
+	it('answers 502 when the metadata is not JSON', async () => {
+		const t = build(
+			() =>
+				new Response('<html>', {
+					headers: { 'content-type': 'application/json' },
+				}),
+		);
+		const { ticket } = await t.issue();
+		expect((await t.get(`${instance}/metadata`, ticket)).status).toBe(502);
+	});
+});

@@ -8,6 +8,11 @@ export {
 	InvalidAccessionNumberError,
 	isAccessionNumber,
 } from './accession';
+export {
+	createDicomRelay,
+	type DicomRelay,
+	type DicomRelayOptions,
+} from './relay';
 export * from './tickets';
 export {
 	cancelWorklistItem,

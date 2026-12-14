@@ -23,6 +23,7 @@ import {
 	redisTicketStore,
 } from '../../apps/dicom-server/src/tickets/tickets';
 import { createWorklistStore } from '../../apps/dicom-server/src/worklist';
+import { createDicomRelay } from '../../packages/dicom/src/relay';
 
 const root = resolve(import.meta.dir, '../..');
 const project = 'dicom-gw-e2e';
@@ -128,6 +129,22 @@ const app = createApp({
 		audit: (entry) => audit.push(entry),
 	},
 });
+
+// The BFF's relay, wired straight to the gateway above (no network hop).
+const relay = createDicomRelay({
+	baseUrl: 'http://gateway.test',
+	mountPrefix: '/api/dicom',
+	fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
+		const url = new URL(String(input));
+		return Promise.resolve(app.request(url.pathname + url.search, init));
+	}) as typeof fetch,
+});
+const viaRelay = (pathOrUrl: string, ticket: string, accept?: string) =>
+	relay(
+		new Request(new URL(pathOrUrl, 'http://app.test'), {
+			headers: { 'x-dicom-ticket': ticket, ...(accept ? { accept } : {}) },
+		}),
+	);
 
 const get = (path: string, ticket?: string, headers: HeadersInit = {}) =>
 	app.request(`/v1/dicomweb/${path}`, {
@@ -260,6 +277,50 @@ describe('DICOMweb gateway against Orthanc', () => {
 		expect(mine.every((entry) => entry.status < 400)).toBe(true);
 		const framed = mine.find((entry) => entry.path.endsWith('frames/1'));
 		expect(framed?.bytes).toBeGreaterThan(0);
+	}, 60_000);
+
+	test('metadata never exposes Orthanc, and a BulkDataURI is followed through the relay', async () => {
+		const { ticket } = await issue('view', [S1]);
+		const instance = `studies/${S1}/series/${SERIES1}/instances/${INSTANCE1}`;
+
+		// Gateway level: links already sit under /v1/dicomweb/.
+		const direct = await (
+			await get(`${instance}/metadata`, ticket, {
+				accept: 'application/dicom+json',
+			})
+		).text();
+		expect(direct).not.toContain('8042');
+		expect(direct).not.toContain('/dicom-web/');
+		expect(direct).toContain(`/v1/dicomweb/${instance}/bulk/`);
+
+		// Relay level: the browser only sees the BFF's mount prefix.
+		const meta = await viaRelay(
+			`/api/dicom/${instance}/metadata`,
+			ticket,
+			'application/dicom+json',
+		);
+		expect(meta.status).toBe(200);
+		const text = await meta.text();
+		expect(text).not.toContain('8042');
+		expect(text).not.toContain('/v1/dicomweb');
+		const uris = [...text.matchAll(/"BulkDataURI":"([^"]+)"/g)].map(
+			(m) => m[1] ?? '',
+		);
+		expect(uris.length).toBeGreaterThan(0);
+		for (const uri of uris) expect(uri.startsWith('/api/dicom/')).toBe(true);
+
+		const bulk = await viaRelay(uris[0] ?? '', ticket);
+		expect(bulk.status).toBe(200);
+		expect((await bulk.arrayBuffer()).byteLength).toBeGreaterThan(0);
+
+		// Search results carry no Orthanc origin either.
+		const search = await viaRelay(
+			'/api/dicom/studies',
+			ticket,
+			'application/dicom+json',
+		);
+		expect(search.status).toBe(200);
+		expect(await search.text()).not.toContain('8042');
 	}, 60_000);
 
 	test('refuses every route without a ticket and outside the ticket', async () => {
