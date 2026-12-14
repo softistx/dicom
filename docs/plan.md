@@ -38,7 +38,7 @@ The effort runs on the integration branch `feat/v1`: one PR per slice into it, t
 | Orthanc Worklists plugin | GPLv3 (part of the Orthanc sources) | Same. |
 | Our code (`dicom-server`, packages) | MIT | Talks to Orthanc as a separate program over HTTP and DICOM, the arm's-length use the GPL allows. |
 | Cornerstone3D (`@cornerstonejs/*`) | MIT | A normal npm dependency of the viewer. |
-| HTJ2K codecs | OpenJPH: BSD-2-Clause; `@cornerstonejs/codec-openjph`: MIT | The decoder ships through Cornerstone's codec package; the encoder in `dicom-server` (OpenJPH, built or installed in its image) keeps its notice in the image. |
+| HTJ2K codecs | OpenJPH: BSD-2-Clause; `@cornerstonejs/codec-openjph`: MIT | The decoder ships through Cornerstone's codec package; the encoder in `dicom-server` is OpenJPH's `ojph_compress` (BSD-2-Clause), built from a pinned release tag in its image and run as a bounded subprocess (choice recorded in slice 1, see `THIRD_PARTY.md`); it keeps its notice in the image. |
 | DICOM parsing (`dcmjs`, if chosen) | MIT | A normal dependency. |
 | `@softistx/material` | Private, restricted on npm | A peer of the viewer only, installed with a read token; its icons (some under a Font Awesome Pro commercial licence) are used at runtime and never copied into this repository. |
 | Font Awesome Pro | Commercial | Never committed, packed or published here (slice 13's guard). |

@@ -59,4 +59,3 @@ jobs:
         run: bun run scripts/publish.ts ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          CHANGESETS_OUTPUT: ${{ runner.temp }}/changesets-output.ndjson

@@ -9,8 +9,9 @@
 	"scripts": {
 		"build": "bun run --filter './packages/*' --filter './apps/*' build",
 		"typecheck": "bun run typecheck:scripts && bun run --filter './packages/*' --filter './apps/*' typecheck",
-		"typecheck:scripts": "bun check -p scripts/tsconfig.json",
-		"test": "bun run --filter './packages/*' --filter './apps/*' test && bun test scripts --pass-with-no-tests",
+		"typecheck:scripts": "bun check -p scripts/tsconfig.json && bun check -p orthanc/e2e/tsconfig.json",
+		"test": "bun run --filter './packages/*' --filter './apps/*' test && bun test ./scripts/",
+		"test:orthanc": "bun test ./orthanc/e2e/",
 		"fix": "biome check --write",
 		"format": "biome format",
 		"lint": "biome lint",
