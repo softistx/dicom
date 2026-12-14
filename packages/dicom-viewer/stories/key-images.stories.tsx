@@ -28,7 +28,7 @@ function Thumbnail({ keyImage }: { keyImage: KeyImage }) {
 					src={url}
 					alt="Marked slice"
 					data-testid="key-image"
-					style={{ width: '9rem', borderRadius: '0.5rem' }}
+					style={{ width: '6rem', borderRadius: '0.5rem' }}
 				/>
 			) : null}
 			<figcaption data-testid="key-image-refs" style={{ fontSize: '0.75rem' }}>
@@ -65,12 +65,16 @@ export const HostReceivesKeyImages: Story = {
 					gap: '0.5rem',
 				}}
 			>
-				<Suspense fallback={<p>Loading the viewer</p>}>
-					<DicomViewer
-						{...args}
-						onKeyImage={(keyImage) => setReceived((now) => [...now, keyImage])}
-					/>
-				</Suspense>
+				<div style={{ minHeight: 0, overflow: 'auto' }}>
+					<Suspense fallback={<p>Loading the viewer</p>}>
+						<DicomViewer
+							{...args}
+							onKeyImage={(keyImage) =>
+								setReceived((now) => [...now, keyImage])
+							}
+						/>
+					</Suspense>
+				</div>
 				<div style={{ display: 'flex', gap: '0.75rem', minHeight: '2rem' }}>
 					{received.map((keyImage, at) => (
 						<Thumbnail
