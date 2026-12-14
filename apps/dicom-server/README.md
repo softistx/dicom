@@ -29,6 +29,8 @@ Read once at start-up; a missing or malformed value stops the process (exit 78) 
 | `CLAVIX_ISSUER`, `CLAVIX_AUDIENCE` | the issuer of accepted machine tokens and this resource's identifier |
 | `WORKLIST_DIR` | the folder Orthanc's Worklists plugin reads, default `/var/lib/orthanc/worklists` (the shared `orthanc-worklists` volume, writable by uid 1000) |
 | `DICOM_UID_ROOT` | UID root of generated study UIDs, at most 40 characters, default `2.25` (UUID-derived, no registered root needed) |
+| `AE_ORGANIZATIONS` | JSON object mapping a modality's AE title to an organisation id, the fallback when no worklist entry matches, default `{}` |
+| `EVENTS_POLL_MS` | how often the change feed is polled, default 2000 |
 | `HEALTH_TIMEOUT_MS` | per-dependency check timeout, default 2000 |
 
 ## Run
@@ -48,3 +50,14 @@ Orthanc's Worklists plugin answers a modality's C-FIND from `.wl` files and has 
 - Publishing the same accession number again replaces the entry and keeps its study UID. `scheduledStart` is the local wall-clock time of the modality's site, taken as written.
 - `worklist.conflict` (409): the accession number belongs to another organisation, or a different `studyInstanceUid` is given for an existing entry.
 - A folder that cannot be written is a 503 `worklist.unavailable`.
+
+## Images received
+
+`src/events/` follows Orthanc's change feed (`/changes`) and publishes one `dicom-study-received` job per study on the Redis queue, once Orthanc reports the study stable (`StableStudy`). The quiet period is Orthanc's `StableAge`, which compose sets from `STUDY_QUIET_SECONDS` (default 60); dicom-server does not wait itself. When more instances arrive later the study is published again with `update: true`.
+
+- The feed position and the last published instance count per study are kept in Redis (`dicom:events:since`, `dicom:events:emitted`), so a restart resumes where it stopped. Delivery is at least once: the job id is deterministic, so a repeat is a no-op, and the position is saved only after the job is queued.
+- `organizationId` comes from the worklist sidecar of the study's accession number, else from `AE_ORGANIZATIONS` by the sending AE title, else it is `null`.
+- Logs carry identifiers and counts only, never patient fields.
+- `createStudyEvents().emit()` is the hook for `source: "import"` (CD / zip import).
+
+Consume the queue with `consumeStudyReceived` from `@softistx/dicom`.
