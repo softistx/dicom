@@ -63,10 +63,14 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 
 **RDSR dose event**
 
-- Redis queue `dicom:dose-report`, at least once: `{ eventId, organizationId, studyInstanceUid,
-  accessionNumber | null, modality, ctdiVolMaxMGy | null, dlpTotalMGyCm | null, dapTotalGyCm2 | null,
-  fluoroscopyTimeSeconds | null, irradiationEvents, deviceSerial | null, reportedAt }`, units fixed as named. No RDSR,
-  no event.
+- Redis queue `dicom-dose-report` (hyphen: `@softistx/redis` queue names cannot hold a colon), at least once, emitted
+  with the study's events once it is stable and holds a Radiation Dose SR: `{ eventId, organizationId | null,
+  studyInstanceUid, accessionNumber | null, modality | null, ctdiVolMaxMGy | null, dlpTotalMGyCm | null,
+  dapTotalGyCm2 | null, fluoroscopyTimeSeconds | null, irradiationEvents: [{ uid | null, acquisitionType | null,
+  ctdiVolMGy | null, dlpMGyCm | null, dapGyCm2 | null }], deviceSerial | null, reportedAt }`. Units are fixed as named
+  (mGy, mGy.cm, Gy.cm2, seconds); a value the report does not carry, or carries in a unit that cannot be converted, is
+  null. `eventId` is deterministic (study and report SOP instance), so a re-read of the same report is a no-op; a
+  replaced or added report gives a new event. No RDSR, no event: "no dose data" is the absence of one.
 
 **CD and zip import**
 

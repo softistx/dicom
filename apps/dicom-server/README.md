@@ -91,3 +91,12 @@ Consume the queue with `consumeStudyReceived` from `@softistx/dicom`.
 - The commit rewrites `PatientID` (and the issuer), keeping the originals in Original Attributes Sequence, posts each instance to Orthanc, and emits the event itself. The change-feed follower then finds the same instance count already emitted and stays silent for that study.
 - Known limits: an upload cut mid-way stays `uploading` until the purge (the app creates a new import); a commit that fails part-way leaves some instances in Orthanc, and the retry stores the rest (the event is emitted once); importing the same study again with the same instance count is `event: "unchanged"` and emits nothing.
 - Run the end-to-end with `bun run test:import` (a synthetic zip generated in the test, no patient data).
+
+## Dose reports
+
+When a stable study holds a Radiation Dose SR (X-Ray Radiation Dose SR, SOP class `1.2.840.10008.5.1.4.1.1.88.67`), the follower also publishes one `dicom-dose-report` job (`src/events/dose-reports.ts`, the SR reader in `src/events/rdsr.ts`). It reads the SR series of the study from Orthanc (`/instances/{id}/tags?simplify`), takes the latest report when there are several, and extracts CTDIvol (the highest mean per CT acquisition), DLP and DAP totals, fluoroscopy time, the device serial number and each irradiation event, converting to mGy, mGy.cm, Gy.cm2 and seconds. A total the report lacks is rebuilt from its events; a value in a unit that cannot be converted is `null`.
+
+- The job id is a hash of the study and the report's SOP instance UID, and the last emitted id per study is kept in Redis (`dicom:events:dose-emitted`), so a replay or a later stable event for the same report adds nothing. A report that cannot be read is logged and skipped; an Orthanc or Redis failure makes the follower retry the change.
+- No SR, no event. The payload carries identifiers and dose values only, no patient name.
+
+Consume the queue with `consumeDoseReport` from `@softistx/dicom`.

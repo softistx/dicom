@@ -9,6 +9,8 @@ import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { acceptedIssuer } from './auth';
 import { ConfigError, loadConfig } from './config';
+import { bindDoseReportQueue } from './events/dose-queue';
+import { createDoseReports, redisDoseState } from './events/dose-reports';
 import { createFollower } from './events/follower';
 import { createOrganizationResolver } from './events/organization';
 import { bindStudyReceivedQueue } from './events/queue';
@@ -119,6 +121,11 @@ const studyEvents = createFollower({
 	orthanc,
 	state: eventsState,
 	events,
+	doseReports: createDoseReports({
+		orthanc,
+		queue: bindDoseReportQueue(redis),
+		state: redisDoseState(redis),
+	}),
 	organizations: createOrganizationResolver({
 		worklistDirectory: config.worklist.directory,
 		aeOrganizations: config.aeOrganizations,

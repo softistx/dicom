@@ -39,6 +39,10 @@ const meta = {
 		getTicket,
 		studies,
 		onKeyImage: () => {},
+		// The e2e reads what the host receives.
+		onMeasurementsChange: (measurements) => {
+			Object.assign(window, { measurementsSeen: measurements });
+		},
 	},
 } satisfies Meta<typeof DicomViewer>;
 

@@ -39,7 +39,11 @@ export interface KeyImage {
 	frame: number;
 }
 
-/** A measurement kept by the viewer; the shape is filled by the measurement tools (slice 15). */
+/**
+ * A measurement kept by the viewer. `length` is in mm (px when the series has no pixel
+ * spacing), `angle` in degrees, `roi` is the mean of the ellipse in the modality's unit
+ * (HU for CT) with its standard deviation.
+ */
 export interface ViewerMeasurement {
 	id: string;
 	kind: 'length' | 'angle' | 'roi';
@@ -49,6 +53,8 @@ export interface ViewerMeasurement {
 	frame: number;
 	value: number;
 	unit: string;
+	/** Standard deviation of an `roi`. */
+	stdDev?: number;
 }
 
 /** A failure the viewer could not recover from (after one ticket renewal). */
@@ -67,6 +73,28 @@ export interface ViewerMessages {
 	noPriors: string;
 	scroll: string;
 	tools: string;
+	windowLevel: string;
+	zoom: string;
+	pan: string;
+	length: string;
+	angle: string;
+	roi: string;
+	clearMeasures: string;
+	navigation: string;
+	measures: string;
+	imageGroup: string;
+	preset: string;
+	presetCustom: string;
+	presetLung: string;
+	presetBone: string;
+	presetBrain: string;
+	presetSoftTissue: string;
+	presetMediastinum: string;
+	presetAbdomen: string;
+	invert: string;
+	reset: string;
+	play: string;
+	pause: string;
 	image: string;
 	slice: string;
 	keyImage: string;
@@ -94,7 +122,7 @@ export interface DicomViewerProps {
 	/** The study to open and its priors. */
 	studies: readonly ViewerStudy[];
 	onKeyImage?: (keyImage: KeyImage) => void;
-	/** Called with every measurement kept; wired by the measurement tools (slice 15). */
+	/** Called with every measurement kept, again whenever one is drawn, moved or removed. */
 	onMeasurementsChange?: (measurements: readonly ViewerMeasurement[]) => void;
 	onError?: (error: ViewerError) => void;
 	/** Viewing tools only: no measurement, no key image. */
