@@ -15,6 +15,10 @@ import { createOrganizationResolver } from './events/organization';
 import { bindStudyReceivedQueue } from './events/queue';
 import { redisEventsState } from './events/state';
 import { createStudyEvents } from './events/study-events';
+import { createEncoder } from './htj2k/encoder';
+import { startHtj2kWorker, withTranscodeOnReceived } from './htj2k/queue';
+import { createHtj2kServer } from './htj2k/serve';
+import { createTranscoder } from './htj2k/transcode';
 import { createMetrics } from './metrics';
 import { createOrthancClient } from './orthanc';
 import { createTicketService, redisTicketStore } from './tickets/tickets';
@@ -71,11 +75,19 @@ const verifier = clavix({
 	audience: config.clavix.audience,
 });
 
+const metrics = createMetrics();
+const eventsState = redisEventsState(redis);
+
+// HTJ2K: frames transcoded in the background into object storage, served in place of the originals when asked.
+const htj2k = config.htj2k.enabled
+	? createHtj2kServer({ store: objects, metrics })
+	: undefined;
+
 const app = createApp({
 	verifier,
-	metrics: createMetrics(),
+	metrics,
 	tickets: createTicketService({ store: redisTicketStore(redis) }),
-	dicomweb: { orthanc, timeoutMs: 120_000 },
+	dicomweb: { orthanc, timeoutMs: 120_000, ...(htj2k ? { htj2k } : {}) },
 	healthTimeoutMs: config.healthTimeoutMs,
 	worklist: createWorklistStore({
 		directory: config.worklist.directory,
@@ -92,13 +104,40 @@ const app = createApp({
 	},
 });
 
+const transcode = config.htj2k.enabled
+	? startHtj2kWorker({
+			client: redis,
+			jobTimeoutMs: config.htj2k.jobTimeoutMs,
+			metrics,
+			transcoder: createTranscoder({
+				orthanc,
+				store: objects,
+				metrics,
+				concurrency: config.htj2k.concurrency,
+				encoder: createEncoder({
+					compressBin: config.htj2k.compressBin,
+					concurrency: config.htj2k.concurrency,
+					timeoutMs: config.htj2k.frameTimeoutMs,
+					cpuSeconds: config.htj2k.cpuSeconds,
+					memoryMb: config.htj2k.memoryMb,
+					nice: config.htj2k.nice,
+					tmpDir: config.htj2k.tmpDir,
+				}),
+			}),
+		})
+	: undefined;
+
+const studyReceived = bindStudyReceivedQueue(redis);
+
 // "Images received" events: follows Orthanc's change feed from its saved position.
 const studyEvents = createFollower({
 	orthanc,
-	state: redisEventsState(redis),
+	state: eventsState,
 	events: createStudyEvents({
-		queue: bindStudyReceivedQueue(redis),
-		state: redisEventsState(redis),
+		queue: transcode
+			? withTranscodeOnReceived(studyReceived, transcode.queue)
+			: studyReceived,
+		state: eventsState,
 	}),
 	organizations: createOrganizationResolver({
 		worklistDirectory: config.worklist.directory,
@@ -111,6 +150,7 @@ studyEvents.start();
 app
 	.onStop(async () => {
 		await studyEvents.stop();
+		await transcode?.worker.stop();
 		redisBackground.stop();
 		redis.close();
 		await telemetry.close();

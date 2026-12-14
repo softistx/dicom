@@ -3,6 +3,25 @@
 # Bun is pinned by version and by the multi-arch index digest (bump both
 # together: docker buildx imagetools inspect oven/bun:<tag>). The alpine image
 # carries busybox wget for the healthcheck and no other tool is added.
+# OpenJPH (BSD-2-Clause): the HTJ2K encoder, built from a pinned release whose
+# tarball is checked by its sha256, as static binaries (nothing else is added to
+# the runtime image). Keep OPENJPH_VERSION equal to `OPENJPH_VERSION` in
+# src/htj2k/encoder.ts (a spec checks it): the version is part of every stored key.
+FROM alpine:3.22 AS openjph
+ARG OPENJPH_VERSION=0.33.0
+ARG OPENJPH_SHA256=3437f296ff8531b35558650b0ed7fde45cad39394329eef4064a3d4900cf101f
+RUN apk add --no-cache build-base cmake curl linux-headers
+WORKDIR /src
+RUN curl -fsSL -o openjph.tgz "https://github.com/aous72/OpenJPH/archive/refs/tags/${OPENJPH_VERSION}.tar.gz" \
+ && echo "${OPENJPH_SHA256}  openjph.tgz" | sha256sum -c - \
+ && tar -xzf openjph.tgz --strip-components=1 \
+ && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DOJPH_ENABLE_TIFF_SUPPORT=OFF -DCMAKE_EXE_LINKER_FLAGS="-static" \
+ && cmake --build build --target ojph_compress ojph_expand -j2 \
+ && mkdir -p /out && cp build/src/apps/ojph_compress/ojph_compress build/src/apps/ojph_expand/ojph_expand /out/ \
+ && strip /out/ojph_compress /out/ojph_expand \
+ && cp LICENSE /out/OPENJPH-LICENSE \
+ && (/out/ojph_compress -h 2>&1 || true) | head -3
+
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS build
 WORKDIR /repo
 COPY package.json bun.lock bunfig.toml tsconfig.base.json build.ts ./
@@ -21,6 +40,8 @@ FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a4203
 ENV NODE_ENV=production \
     PORT=3000
 WORKDIR /repo/apps/dicom-server
+COPY --from=openjph /out/ojph_compress /out/ojph_expand /usr/local/bin/
+COPY --from=openjph /out/OPENJPH-LICENSE /usr/share/licenses/openjph/LICENSE
 COPY --from=build --chown=bun:bun /repo/node_modules /repo/node_modules
 COPY --from=build --chown=bun:bun /repo/apps/dicom-server/node_modules ./node_modules
 COPY --from=build --chown=bun:bun /repo/apps/dicom-server/dist ./dist
