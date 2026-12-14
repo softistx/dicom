@@ -1,4 +1,4 @@
-import { Badge, Icon, SelectField } from '@softistx/material/components';
+import { SelectField } from '@softistx/material/components';
 import {
 	createRef,
 	type KeyboardEvent,
@@ -30,6 +30,16 @@ import { useSeriesLoader } from './use-series-loader';
 import { ViewScreen } from './view-screen';
 
 type Layout = 'stack' | 'mpr' | 'compare';
+
+/** A key image the reader marked: kept so the panel can list and revisit it. */
+interface KeyEntry {
+	id: string;
+	seriesInstanceUid: string;
+	/** 0-based position in the stack. */
+	index: number;
+	image: Blob;
+	window?: { width: number; center: number };
+}
 
 /** The viewer. Import it through the package root, which loads this file on demand. */
 export default function DicomViewerView(props: DicomViewerProps) {
@@ -88,7 +98,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 	toolRef.current = tool;
 	const readOnlyRef = useRef(readOnly);
 	readOnlyRef.current = readOnly;
-	const [keyImages, setKeyImages] = useState<ReadonlySet<string>>(new Set());
+	const [keyImages, setKeyImages] = useState<readonly KeyEntry[]>([]);
 
 	const mprEnabled = props.mpr ?? !readOnly;
 	const compareEnabled = props.compare ?? !readOnly;
@@ -264,7 +274,16 @@ export default function DicomViewerView(props: DicomViewerProps) {
 			const image = await controller.capture(
 				labels.map(({ text, x, y }) => ({ text, x, y })),
 			);
-			setKeyImages((previous) => new Set(previous).add(keyId));
+			setKeyImages((previous) => [
+				...previous.filter((entry) => entry.id !== keyId),
+				{
+					id: keyId,
+					seriesInstanceUid: series.seriesInstanceUid,
+					index: frame.index,
+					image,
+					...(win ? { window: win } : {}),
+				},
+			]);
 			onKeyImageRef.current?.({
 				studyInstanceUid: series.studyInstanceUid,
 				seriesInstanceUid: series.seriesInstanceUid,
@@ -308,7 +327,11 @@ export default function DicomViewerView(props: DicomViewerProps) {
 			? {
 					mpr: {
 						on: mprOn,
-						unavailable: reformat ? null : messages.mprUnavailable,
+						unavailable: !series
+							? messages.loading
+							: reformat
+								? null
+								: messages.mprUnavailable,
 						onToggle: () => pickLayout('mpr'),
 					},
 				}
@@ -317,7 +340,11 @@ export default function DicomViewerView(props: DicomViewerProps) {
 			? {
 					compare: {
 						on: comparing,
-						unavailable: partner ? null : messages.compareUnavailable,
+						unavailable: !series
+							? messages.loading
+							: partner
+								? null
+								: messages.compareUnavailable,
 						onToggle: () => pickLayout('compare'),
 					},
 					sync: comparing
@@ -381,7 +408,6 @@ export default function DicomViewerView(props: DicomViewerProps) {
 					currentStudy={currentStudy}
 					activeStudy={activeStudy}
 					onStudy={setActiveStudy}
-					pending={loading || error !== null}
 					loading={loading}
 					open={studiesOpen}
 					onOpenChange={setStudiesOpen}
@@ -398,6 +424,18 @@ export default function DicomViewerView(props: DicomViewerProps) {
 									},
 									onDelete: (item) =>
 										controllerRef.current?.tools.removeMeasure(item.id),
+								}
+					}
+					keys={
+						readOnly || !props.onKeyImage
+							? undefined
+							: {
+									items: keyImages.filter(
+										(entry) =>
+											entry.seriesInstanceUid === series?.seriesInstanceUid,
+									),
+									onShow: (entry) =>
+										controllerRef.current?.scrollTo(entry.index),
 								}
 					}
 					compare={
@@ -447,7 +485,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 								readOnly || !props.onKeyImage
 									? undefined
 									: {
-											marked: keyImages.has(keyId),
+											marked: keyImages.some((entry) => entry.id === keyId),
 											disabled: !current || capturing,
 											onMark: () => void markKeyImage(),
 										}
@@ -458,15 +496,6 @@ export default function DicomViewerView(props: DicomViewerProps) {
 									: undefined
 							}
 						/>
-						{readOnly ? (
-							<Badge
-								className="dv-badge--toolbar"
-								variant="soft"
-								icon={<Icon name="lock" />}
-							>
-								{messages.readOnly}
-							</Badge>
-						) : null}
 					</div>
 
 					<div
@@ -521,6 +550,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 										error={prior.error}
 										onRetry={prior.retry}
 										readOnly
+										pane
 									/>
 								</div>
 							) : null}

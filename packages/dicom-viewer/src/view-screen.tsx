@@ -4,6 +4,7 @@ import {
 	EmptyState,
 	ErrorState,
 	Icon,
+	Skeleton,
 } from '@softistx/material/components';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { SeriesSummary } from './dicomweb';
@@ -36,6 +37,8 @@ interface ViewScreenProps {
 	labels?: readonly MeasureLabel[];
 	/** The planes of an MPR: they replace the stack and its corner overlays. */
 	planes?: ReactNode;
+	/** The prior pane of a comparison: its read-only badge shows at every width. */
+	pane?: boolean;
 	/** On a phone the series chip opens the study sheet. */
 	onOpenStudies?: () => void;
 }
@@ -43,8 +46,12 @@ interface ViewScreenProps {
 /** The black screen: the image, its corner overlays, the progress and the error card. */
 export function ViewScreen(props: ViewScreenProps) {
 	const { messages, frame, series, error } = props;
+	const text = error ? describe(error, messages) : '';
 	return (
-		<div className="dv-screen">
+		<div
+			className="dv-screen"
+			aria-busy={props.loading && !series ? true : undefined}
+		>
 			<div
 				ref={props.canvasRef}
 				className="dv-canvas"
@@ -73,7 +80,9 @@ export function ViewScreen(props: ViewScreenProps) {
 			{props.planes}
 			{props.readOnly ? (
 				<Badge
-					className="dv-badge--screen"
+					className={
+						props.pane ? 'dv-badge--screen dv-badge--pane' : 'dv-badge--screen'
+					}
 					variant="soft"
 					icon={<Icon name="lock" />}
 				>
@@ -90,33 +99,27 @@ export function ViewScreen(props: ViewScreenProps) {
 			{frame.refining && !error ? (
 				<span className="dv-refining">{messages.lowQuality}</span>
 			) : null}
+			{series && !props.planes ? (
+				<p className="dv-overlay dv-overlay--tl dv-overlay--text">
+					{series.description || series.modality}
+				</p>
+			) : null}
+			{props.onOpenStudies ? (
+				<Button
+					variant="tonal"
+					surface="media"
+					className="dv-chip"
+					aria-haspopup="dialog"
+					onClick={props.onOpenStudies}
+				>
+					<span className="dv-chip-text">
+						{series?.description || series?.modality || messages.studies}
+					</span>
+					<Icon name="chevron-down" />
+				</Button>
+			) : null}
 			{props.planes ? null : (
 				<>
-					{series || props.onOpenStudies ? (
-						<>
-							{series ? (
-								<p className="dv-overlay dv-overlay--tl dv-overlay--text">
-									{series.description || series.modality}
-								</p>
-							) : null}
-							{props.onOpenStudies ? (
-								<Button
-									variant="tonal"
-									surface="media"
-									className="dv-chip"
-									aria-haspopup="dialog"
-									onClick={props.onOpenStudies}
-								>
-									<span className="dv-chip-text">
-										{series?.description ||
-											series?.modality ||
-											messages.studies}
-									</span>
-									<Icon name="chevron-down" />
-								</Button>
-							) : null}
-						</>
-					) : null}
 					{frame.count > 0 ? (
 						<p className="dv-overlay dv-overlay--tr">
 							{messages.image} {frame.index + 1} / {frame.count}
@@ -129,23 +132,35 @@ export function ViewScreen(props: ViewScreenProps) {
 					) : null}
 				</>
 			)}
+			{props.loading && !series && !error && !props.planes ? (
+				<div
+					className="dv-stage-skeleton dark"
+					data-chrome="dark"
+					aria-hidden="true"
+				>
+					<Skeleton className="dv-stage-skeleton-image" />
+				</div>
+			) : null}
 			{!series && !props.loading && !error && !props.planes ? (
-				<div className="dv-error">
+				<div className="dv-error dark" data-chrome="dark">
 					<EmptyState
 						size="compact"
 						kind="empty"
+						title={messages.emptyTitle}
 						description={messages.empty}
 					/>
 				</div>
 			) : null}
 			{error ? (
-				<div className="dv-error">
+				<div className="dv-error dark" data-chrome="dark">
 					<ErrorState
 						size="compact"
 						title={messages.unavailableTitle}
-						{...(describe(error, messages) === messages.unavailableTitle
-							? {}
-							: { description: describe(error, messages) })}
+						description={
+							text === messages.unavailableTitle
+								? messages.unavailableDescription
+								: text
+						}
 						error={error}
 						onRetry={props.onRetry}
 						retryVariant="filled"

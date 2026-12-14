@@ -1,4 +1,3 @@
-import { FileCard, ResponsiveGrid } from '@softistx/material/components';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Suspense, useEffect, useState } from 'react';
 import { DicomViewer, type KeyImage, type TicketGetter } from '../src';
@@ -15,7 +14,16 @@ const studies = [
 	{ studyInstanceUid: CURRENT, label: 'Synthetic CT', current: true },
 ];
 
-function Thumbnail({ keyImage, at }: { keyImage: KeyImage; at: number }) {
+/** What the host received, readable by a test and invisible on screen. */
+const HIDDEN = {
+	position: 'absolute',
+	width: 1,
+	height: 1,
+	overflow: 'hidden',
+	clipPath: 'inset(50%)',
+} as const;
+
+function Received({ keyImage }: { keyImage: KeyImage }) {
 	const [url, setUrl] = useState<string>();
 	useEffect(() => {
 		const next = URL.createObjectURL(keyImage.image);
@@ -23,27 +31,14 @@ function Thumbnail({ keyImage, at }: { keyImage: KeyImage; at: number }) {
 		return () => URL.revokeObjectURL(next);
 	}, [keyImage.image]);
 	return (
-		<FileCard
-			name={`Key image ${at + 1}`}
+		<div
 			data-testid="key-image-refs"
 			data-refs={`frame ${keyImage.frame}, W ${keyImage.windowWidth} L ${keyImage.windowCenter}, ${keyImage.image.type}`}
-			meta={`Frame ${keyImage.frame}`}
-			icon={
-				url ? (
-					<img
-						src={url}
-						alt="Marked slice"
-						data-testid="key-image"
-						style={{
-							width: '3rem',
-							height: '3rem',
-							objectFit: 'cover',
-							borderRadius: '0.5rem',
-						}}
-					/>
-				) : undefined
-			}
-		/>
+		>
+			{url ? (
+				<img src={url} alt="Marked slice" data-testid="key-image" />
+			) : null}
+		</div>
 	);
 }
 
@@ -57,7 +52,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A host that receives key images and lists them, as a report would. */
+/** A host that receives key images; the viewer's own Key images tab lists them. */
 export const HostReceivesKeyImages: Story = {
 	tags: ['preview'],
 	render: (args) => {
@@ -65,41 +60,25 @@ export const HostReceivesKeyImages: Story = {
 		return (
 			<div
 				style={{
-					minHeight: '100dvh',
+					height: '100dvh',
 					padding: '0.75rem',
 					boxSizing: 'border-box',
-					display: 'grid',
-					gridTemplateRows: '46rem auto',
-					gap: '0.5rem',
 				}}
 			>
-				<div style={{ minHeight: 0, overflow: 'auto' }}>
-					<Suspense fallback={<p>Loading the viewer</p>}>
-						<DicomViewer
-							{...args}
-							onKeyImage={(keyImage) =>
-								setReceived((now) => [...now, keyImage])
-							}
+				<Suspense fallback={<p>Loading the viewer</p>}>
+					<DicomViewer
+						{...args}
+						onKeyImage={(keyImage) => setReceived((now) => [...now, keyImage])}
+					/>
+				</Suspense>
+				<div style={HIDDEN}>
+					{received.map((keyImage, at) => (
+						<Received
+							key={`${keyImage.sopInstanceUid}-${at}`}
+							keyImage={keyImage}
 						/>
-					</Suspense>
+					))}
 				</div>
-				<section
-					aria-label="Key images"
-					style={{ display: 'grid', gap: '0.5rem' }}
-				>
-					<strong>Key images ({received.length})</strong>
-					{received.length > 0 ? (
-						<ResponsiveGrid>
-							{received.map((keyImage, at) => (
-								<Thumbnail
-									key={`${keyImage.sopInstanceUid}-${at}`}
-									keyImage={keyImage}
-									at={at}
-								/>
-							))}
-						</ResponsiveGrid>
-					) : null}
-				</section>
 			</div>
 		);
 	},

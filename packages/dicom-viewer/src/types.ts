@@ -123,6 +123,13 @@ export interface ViewerMessages {
 	network: string;
 	decode: string;
 	empty: string;
+	/** Title of the empty state shown in the stage when a study has no series. */
+	emptyTitle: string;
+	/** What the error state says when the cause has no sentence of its own. */
+	unavailableDescription: string;
+	/** The key images tab of the study panel. */
+	keyImages: string;
+	noKeyImages: string;
 	readOnly: string;
 	viewport: string;
 	studies: string;

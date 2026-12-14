@@ -155,32 +155,56 @@ const browser = await chromium.launch({
 });
 try {
 	const violations: string[] = [];
-	const context = await browser.newContext({
-		viewport: { width: 1440, height: 900 },
-	});
-	await context.addInitScript(() => {
+	const csp = () => {
 		document.addEventListener('securitypolicyviolation', (event) => {
 			console.log(
 				`CSPVIOLATION ${event.violatedDirective} ${event.blockedURI} ${event.sourceFile}:${event.lineNumber} ${event.sample}`,
 			);
 		});
+	};
+	const context = await browser.newContext({
+		viewport: { width: 1440, height: 900 },
 	});
-	const page = await context.newPage();
+	await context.addInitScript(csp);
+	// The phone is a handset: touch, a coarse pointer and a mobile viewport, so the
+	// 48 px targets of the toolbar and the sheets are the ones that get measured.
+	const handsetContext = await browser.newContext({
+		viewport: { width: 360, height: 780 },
+		isMobile: true,
+		hasTouch: true,
+	});
+	await handsetContext.addInitScript(csp);
+	const desktop = await context.newPage();
+	const handset = await handsetContext.newPage();
+	let active: Page = desktop;
+	const page = new Proxy({} as Page, {
+		get(_, key) {
+			const value = Reflect.get(active, key);
+			return typeof value === 'function' ? value.bind(active) : value;
+		},
+	});
+	/** Switch to the handset for a phone width and back to the desktop page above it. */
+	async function resize(size: { width: number; height: number }) {
+		active = size.width <= 480 ? handset : desktop;
+		await active.setViewportSize(size);
+	}
 	const errors: string[] = [];
-	page.on('console', (message) => {
-		const text = message.text();
-		if (text.startsWith('CSPVIOLATION')) violations.push(text);
-		else if (
-			message.type() === 'error' &&
-			!text.includes('status of 401') &&
-			!text.includes('got status 401')
-		)
-			errors.push(text);
-	});
-	// The loader rejects the frame the relay refused with the expired ticket; the viewer then renews and reloads it.
-	page.on('pageerror', (error) => {
-		if (!error.message.includes('got status 401')) errors.push(error.message);
-	});
+	for (const each of [desktop, handset]) {
+		each.on('console', (message) => {
+			const text = message.text();
+			if (text.startsWith('CSPVIOLATION')) violations.push(text);
+			else if (
+				message.type() === 'error' &&
+				!text.includes('status of 401') &&
+				!text.includes('got status 401')
+			)
+				errors.push(text);
+		});
+		// The loader rejects the frame the relay refused with the expired ticket; the viewer then renews and reloads it.
+		each.on('pageerror', (error) => {
+			if (!error.message.includes('got status 401')) errors.push(error.message);
+		});
+	}
 
 	await page.goto(storyUrl(server.url, 'viewer-dicomviewer--default', 'light'));
 	try {
@@ -569,7 +593,7 @@ try {
 			[360, 780],
 		] as const) {
 			for (const mode of ['light', 'dark'] as const) {
-				await page.setViewportSize({ width, height });
+				await resize({ width, height });
 				await page.goto(
 					storyUrl(server.url, 'viewer-dicomviewer--default', mode),
 				);
@@ -586,7 +610,7 @@ try {
 			[360, 780],
 		] as const) {
 			for (const mode of ['light', 'dark'] as const) {
-				await page.setViewportSize({ width, height });
+				await resize({ width, height });
 				await page.goto(
 					storyUrl(server.url, 'viewer-dicomviewer--default', mode),
 				);
@@ -660,7 +684,7 @@ try {
 				});
 			}
 		}
-		await page.setViewportSize({ width: 360, height: 780 });
+		await resize({ width: 360, height: 780 });
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--default', 'light'),
 		);
@@ -675,7 +699,20 @@ try {
 			'the panel card is gone on a phone',
 		);
 		const chipBox = await chip.boundingBox();
-		check((chipBox?.height ?? 0) >= 44, 'the series chip is a 44 px target');
+		check((chipBox?.height ?? 0) >= 48, 'the series chip is a 48 px target');
+		const smallest = await page
+			.locator('.dv-toolbar button:visible')
+			.evaluateAll((nodes) =>
+				Math.min(...nodes.map((node) => node.getBoundingClientRect().height)),
+			);
+		check(
+			smallest >= 48,
+			`every visible toolbar button is a 48 px target on a handset (${smallest})`,
+		);
+		check(
+			await page.evaluate(() => matchMedia('(pointer: coarse)').matches),
+			'the phone captures use a coarse pointer (touch)',
+		);
 		await chip.click();
 		await settle(page);
 		check(
@@ -700,10 +737,10 @@ try {
 			),
 		);
 		await page.screenshot({
-			path: join(captures, 'round2-more-tools-360-light.png'),
+			path: join(captures, 'round3-more-tools-360-light.png'),
 		});
 		await page.keyboard.press('Escape');
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await resize({ width: 1440, height: 900 });
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'light'),
 		);
@@ -722,7 +759,7 @@ try {
 		await page.screenshot({
 			path: join(captures, 'slice15-viewer-1440-light-read-only.png'),
 		});
-		await page.setViewportSize({ width: 360, height: 780 });
+		await resize({ width: 360, height: 780 });
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'dark'),
 		);
@@ -732,8 +769,8 @@ try {
 			.first()
 			.boundingBox();
 		check(
-			(phoneTool?.height ?? 0) >= 40,
-			'toolbar targets are at least 40 px on a phone (comfortable density)',
+			(phoneTool?.height ?? 0) >= 48,
+			'toolbar targets are at least 48 px on a handset',
 		);
 		await page.screenshot({
 			path: join(captures, 'slice15-viewer-360-dark-read-only.png'),
@@ -752,7 +789,7 @@ try {
 			['empty', 'viewer-dicomviewer--empty-study', '.dv-error'],
 			['dark-chrome', 'viewer-dicomviewer--dark-chrome', '.dv-overlay--tr'],
 		] as const;
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await resize({ width: 1440, height: 900 });
 		await page.goto(storyUrl(server.url, STATES[1][1], 'light'));
 		await page.waitForSelector(STATES[1][2], { timeout: 30_000 });
 		check(
@@ -775,7 +812,7 @@ try {
 					[360, 780],
 				] as const) {
 					for (const mode of ['light', 'dark'] as const) {
-						await page.setViewportSize({ width, height });
+						await resize({ width, height });
 						await page.goto(storyUrl(server.url, story, mode));
 						await page.waitForSelector(
 							name === 'loading' && width === 360 ? '.dv-progress' : wait,
@@ -784,19 +821,19 @@ try {
 						if (name === 'dark-chrome') await ready(page);
 						await page.waitForTimeout(600);
 						await page.screenshot({
-							path: join(captures, `round2-${name}-${width}-${mode}.png`),
+							path: join(captures, `round3-${name}-${width}-${mode}.png`),
 						});
 						if (name === 'empty' && width === 360 && mode === 'light') {
 							await page.locator('.dv-chip').click();
 							await settle(page);
 							await page.screenshot({
-								path: join(captures, 'round2-empty-sheet-360-light.png'),
+								path: join(captures, 'round3-empty-sheet-360-light.png'),
 							});
 						}
 					}
 				}
 			}
-			await page.setViewportSize({ width: 360, height: 780 });
+			await resize({ width: 360, height: 780 });
 			for (const mode of ['light', 'dark'] as const) {
 				await page.goto(
 					storyUrl(server.url, 'viewer-dicomviewer--default', mode),
@@ -805,9 +842,121 @@ try {
 				await page.locator('.dv-chip').click();
 				await settle(page);
 				await page.screenshot({
-					path: join(captures, `round2-study-sheet-360-${mode}.png`),
+					path: join(captures, `round3-study-sheet-360-${mode}.png`),
 				});
 			}
+		}
+	}
+
+	// Round 3: state titles, the stage placeholder, the key images tab, the badges and the phone MPR chip.
+	{
+		await resize({ width: 1440, height: 900 });
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--empty-study', 'light'),
+		);
+		await page.waitForSelector('.dv-error', { timeout: 30_000 });
+		check(
+			(await page.locator('.dv-error').getByText('No series').count()) === 1,
+			'the empty study says "No series" in the stage',
+		);
+		check(
+			(await page.locator('.dv-panel').getByText('No series').count()) === 0,
+			'the panel does not repeat the empty state',
+		);
+		check(
+			await page.getByRole('tab', { name: /Series/ }).isVisible(),
+			'the Series tab stays, with its count',
+		);
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--failed-fetch', 'light'),
+		);
+		await page.waitForSelector('.dv-error [role="alert"]', {
+			timeout: 30_000,
+		});
+		check(
+			(await page
+				.locator('.dv-error')
+				.getByText('The images could not be loaded. Retry, or contact support.')
+				.count()) === 1,
+			'the error state always carries a description sentence',
+		);
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--loading', 'light'),
+		);
+		await page.waitForSelector('.dv-stage-skeleton', { timeout: 30_000 });
+		check(
+			(await page.locator('.dv-screen[aria-busy="true"]').count()) === 1,
+			'the stage is busy with a placeholder while the study loads',
+		);
+		check(
+			await page.getByRole('button', { name: /^Compare/ }).isDisabled(),
+			'Compare is disabled while no series has loaded',
+		);
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--default', 'light'),
+		);
+		await ready(page);
+		const tabs = await page.getByRole('tab').count();
+		check(tabs === 4, `the panel has four tabs, Key images last (${tabs})`);
+		await press(page, 'Mark as key image');
+		await page.getByRole('tab', { name: /Key images/ }).click();
+		await page.waitForSelector('.dv-key-thumb', { timeout: 15_000 });
+		check(
+			(await page
+				.getByRole('tabpanel')
+				.getByText(/^Image \d+$/)
+				.count()) === 1,
+			'a marked key image is a panel row labelled "Image N"',
+		);
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--read-only-with-modes', 'light'),
+		);
+		await ready(page);
+		check(
+			(await page.locator('.dv-toolbar .dv-badge--toolbar').count()) === 1,
+			'the read-only badge sits in the toolbar',
+		);
+		await press(page, 'Compare');
+		await page.waitForFunction(
+			() => document.querySelectorAll('.dv-pane').length === 2,
+			undefined,
+			{ timeout: 60_000 },
+		);
+		check(
+			await page.locator('.dv-pane .dv-badge--pane').first().isVisible(),
+			'the prior pane carries the read-only badge at 1440',
+		);
+		await resize({ width: 360, height: 780 });
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--read-only-with-modes', 'light'),
+		);
+		await ready(page);
+		await press(page, 'Compare');
+		await page.waitForFunction(
+			() => document.querySelectorAll('.dv-pane').length === 2,
+			undefined,
+			{ timeout: 60_000 },
+		);
+		check(
+			await page.locator('.dv-pane .dv-badge--pane').first().isVisible(),
+			'the prior pane carries the read-only badge at 360',
+		);
+		await press(page, 'Compare');
+		await press(page, 'MPR');
+		await page.waitForFunction(
+			() => document.querySelectorAll('.dv-plane canvas').length >= 3,
+			undefined,
+			{ timeout: 60_000 },
+		);
+		check(
+			await page.locator('.dv-chip').isVisible(),
+			'the series chip stays on the image in MPR on a phone',
+		);
+		if (captures) {
+			await page.waitForTimeout(800);
+			await page.screenshot({
+				path: join(captures, 'round3-mpr-chip-360-light.png'),
+			});
 		}
 	}
 
@@ -815,7 +964,7 @@ try {
 	{
 		const KEY_STORY = 'viewer-key-images--host-receives-key-images';
 		const PORTAL_STORY = 'viewer-key-images--portal-read-only';
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await resize({ width: 1440, height: 900 });
 		await page.goto(storyUrl(server.url, KEY_STORY, 'light'));
 		await ready(page);
 		check(
@@ -864,7 +1013,7 @@ try {
 				1,
 			'the star shows the image as marked',
 		);
-		await page.setViewportSize({ width: 1440, height: 900 });
+		await resize({ width: 1440, height: 900 });
 		await page.goto(storyUrl(server.url, PORTAL_STORY, 'light'));
 		await ready(page);
 		check(
@@ -891,7 +1040,6 @@ try {
 		);
 		check(true, 'the download action asked the host for the study on screen');
 		if (captures) {
-			const badge = page.locator('.dv-badge--screen');
 			for (const [flow, story] of [
 				['key-image', KEY_STORY],
 				['portal', PORTAL_STORY],
@@ -901,7 +1049,7 @@ try {
 					[360, 780],
 				] as const) {
 					for (const mode of ['light', 'dark'] as const) {
-						await page.setViewportSize({ width, height });
+						await resize({ width, height });
 						await page.goto(storyUrl(server.url, story, mode));
 						await ready(page);
 						if (flow === 'key-image') {
@@ -918,7 +1066,7 @@ try {
 							});
 						} else if (width === 360) {
 							check(
-								await badge.isVisible(),
+								await page.locator('.dv-badge--screen').isVisible(),
 								`the read-only badge shows over the image on a phone (${mode})`,
 							);
 							const download = page.getByRole('button', { name: 'Download' });

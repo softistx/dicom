@@ -1,4 +1,5 @@
 import {
+	Badge,
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuRadioGroup,
@@ -245,6 +246,23 @@ export function Toolbar(props: ToolbarProps) {
 						onClick={props.download.onDownload}
 					/>
 				</>
+			) : null}
+			{readOnly && !phone ? (
+				<ToolbarGroup label={messages.readOnly} priority="pinned">
+					<ToolbarItemSlot
+						label={messages.readOnly}
+						fit={false}
+						more={{ kind: 'none' }}
+					>
+						<Badge
+							className="dv-badge--toolbar"
+							variant="soft"
+							icon={<Icon name="lock" />}
+						>
+							{messages.readOnly}
+						</Badge>
+					</ToolbarItemSlot>
+				</ToolbarGroup>
 			) : null}
 		</MaterialToolbar>
 	);

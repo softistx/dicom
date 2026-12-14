@@ -47,6 +47,11 @@ export const defaultMessages: ViewerMessages = {
 	network: 'The images could not be reached. Check the connection.',
 	decode: 'An image could not be decoded.',
 	empty: 'This study has no viewable series.',
+	emptyTitle: 'No series',
+	unavailableDescription:
+		'The images could not be loaded. Retry, or contact support.',
+	keyImages: 'Key images',
+	noKeyImages: 'No key image yet.',
 	readOnly: 'Read-only',
 	viewport: 'Image',
 	studies: 'Studies',

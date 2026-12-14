@@ -1,4 +1,5 @@
 import { EntityHeader } from '@softistx/material/components';
+import { useIsMobile } from '@softistx/material/hooks';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Suspense } from 'react';
 import { DicomViewer, type TicketGetter } from '../src';
@@ -6,6 +7,36 @@ import { DicomViewer, type TicketGetter } from '../src';
 const ROOT = '/dicomweb';
 const CURRENT = '1.2.826.0.1.3680043.8.498.10001';
 const PRIOR = '1.2.826.0.1.3680043.8.498.10002';
+
+/** The host's identity row: a card on a desktop, one line on a phone so the image starts first. */
+function Identity() {
+	const phone = useIsMobile();
+	if (phone)
+		return (
+			<p
+				style={{
+					margin: 0,
+					overflow: 'hidden',
+					textOverflow: 'ellipsis',
+					whiteSpace: 'nowrap',
+					fontSize: '0.875rem',
+				}}
+			>
+				<strong>Synthetic phantom</strong> · CT, 24 slices
+			</p>
+		);
+	return (
+		<EntityHeader
+			headingLevel={2}
+			title="Synthetic phantom"
+			avatar={{ name: 'Synthetic phantom' }}
+			metadata={[
+				{ label: 'Exam', value: 'CT, 24 slices' },
+				{ label: 'Source', value: 'Test data, no patient' },
+			]}
+		/>
+	);
+}
 
 /**
  * The relay of the story issues tickets from `/dicomweb/__mock/ticket`: the first one
@@ -54,17 +85,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
 	tags: ['preview'],
 	args: {
-		header: (
-			<EntityHeader
-				headingLevel={2}
-				title="Synthetic phantom"
-				avatar={{ name: 'Synthetic phantom' }}
-				metadata={[
-					{ label: 'Exam', value: 'CT, 24 slices' },
-					{ label: 'Source', value: 'Test data, no patient' },
-				]}
-			/>
-		),
+		header: <Identity />,
 	},
 };
 

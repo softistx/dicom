@@ -110,9 +110,9 @@ script-src 'self' 'nonce-...' 'wasm-unsafe-eval'; worker-src 'self'; connect-src
 
 `chrome="dark"` scopes the viewer's frame (toolbar, panel, sheets) to dark whatever the host theme is, for a reading room. Material's "More tools" menu is portaled by material and keeps the host theme.
 
-## Bundler note
+## Bundler warnings
 
-vtk.js (a Cornerstone dependency) extends Node's `events`. The viewer depends on the `events` package, and a plain Vite build of the repository's fixture (`bun run bundle-check` without the alias) resolves it. Some consumer setups (a dev server with pre-bundling, a hoisting that hides the package) still resolve the bare `events` to Vite's browser shim and fail at runtime on `EventEmitter`. If that is your case, alias it to the npm package: `resolve.alias: { events: 'events/events.js' }`. See [troubleshooting](https://github.com/softistx/dicom/blob/main/docs/troubleshooting.md#the-viewer-fails-on-eventemitter-in-a-vite-app).
+A production build prints "externalized for browser compatibility" warnings for `path`, `fs` and `url`. They come from the Cornerstone codec WASM loaders and `@oozcitak/url`, and are harmless. See [troubleshooting](https://github.com/softistx/dicom/blob/main/docs/troubleshooting.md#externalized-for-browser-compatibility-warnings-for-path-fs-and-url).
 
 ## Develop
 
