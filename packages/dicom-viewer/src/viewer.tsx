@@ -1,93 +1,38 @@
 import {
 	type KeyboardEvent,
-	useCallback,
 	useEffect,
-	useId,
 	useMemo,
 	useRef,
 	useState,
 } from 'react';
-import {
-	absoluteRoot,
-	DicomWebError,
-	errorFromStatus,
-	fetchSeries,
-	fetchSeriesImages,
-	type LoadedSeries,
-	type SeriesSummary,
-} from './dicomweb';
-import {
-	createStackController,
-	type FrameState,
-	registerSession,
-	type StackController,
-} from './engine';
-import {
-	AlertIcon,
-	ClockIcon,
-	LayersIcon,
-	ScrollIcon,
-	StarIcon,
-} from './icons';
+import { absoluteRoot } from './dicomweb';
+import { registerSession } from './engine';
+import { ErrorCard } from './error-card';
+import { keyAction } from './keys';
+import { type AnnotationLike, toMeasurement } from './measurements';
 import { resolveMessages } from './messages';
+import { presetsFor } from './presets';
+import { MEASURE_TOOLS, type ReadingTool } from './reading-tools';
+import { SliceRow } from './slice-row';
+import { StudyPanel } from './study-panel';
 import { createTicketSession } from './ticket';
-import type { DicomViewerProps, ViewerError, ViewerMessages } from './types';
-
-type Tab = 'series' | 'priors';
-
-function describe(error: ViewerError, messages: ViewerMessages): string {
-	switch (error.code) {
-		case 'ticket':
-			return messages.ticketExpired;
-		case 'forbidden':
-			return messages.forbidden;
-		case 'not-found':
-			return messages.notFound;
-		case 'network':
-			return messages.network;
-		case 'decode':
-			return messages.decode;
-		default:
-			return messages.unavailableTitle;
-	}
-}
-
-function toViewerError(error: unknown): ViewerError {
-	if (error instanceof DicomWebError) return error.viewerError;
-	return {
-		code: 'unknown',
-		message: error instanceof Error ? error.message : String(error),
-	};
-}
-
-function stripTicketUrl(url: string | undefined): string | undefined {
-	return url?.replace(/^wadors:/, '');
-}
+import { Toolbar } from './toolbar';
+import type { DicomViewerProps, ViewerMeasurement } from './types';
+import { useRecovery } from './use-recovery';
+import { useSeriesLoader } from './use-series-loader';
 
 /** The viewer. Import it through the package root, which loads this file on demand. */
 export default function DicomViewerView(props: DicomViewerProps) {
-	const {
-		dicomWebRoot,
-		getTicket,
-		studies,
-		onKeyImage,
-		onError,
-		readOnly = false,
-		header,
-		className,
-	} = props;
+	const { dicomWebRoot, getTicket, studies, readOnly = false, header } = props;
 	const messages = useMemo(
 		() => resolveMessages(props.messages),
 		[props.messages],
 	);
-	const baseId = useId();
 
 	const getTicketRef = useRef(getTicket);
 	getTicketRef.current = getTicket;
-	const onErrorRef = useRef(onError);
-	onErrorRef.current = onError;
-	const onKeyImageRef = useRef(onKeyImage);
-	onKeyImageRef.current = onKeyImage;
+	const onKeyImageRef = useRef(props.onKeyImage);
+	onKeyImageRef.current = props.onKeyImage;
 
 	const root = useMemo(() => absoluteRoot(dicomWebRoot), [dicomWebRoot]);
 	const session = useMemo(
@@ -102,170 +47,104 @@ export default function DicomViewerView(props: DicomViewerProps) {
 	const [activeStudy, setActiveStudy] = useState<string | undefined>(
 		currentStudy,
 	);
-	const [tab, setTab] = useState<Tab>('series');
-	const [seriesList, setSeriesList] = useState<SeriesSummary[]>([]);
-	const [activeSeries, setActiveSeries] = useState<string | null>(null);
-	const [frame, setFrame] = useState<FrameState>({
-		index: 0,
-		count: 0,
-		refining: false,
-		window: null,
-		zoom: null,
-	});
-	const [loading, setLoading] = useState(false);
-	const [error, setError] = useState<ViewerError | null>(null);
-	const [attempt, setAttempt] = useState(0);
-	const [keyImages, setKeyImages] = useState<ReadonlySet<string>>(new Set());
-
-	const canvasRef = useRef<HTMLDivElement>(null);
-	const controllerRef = useRef<StackController | null>(null);
-	const loadedRef = useRef<LoadedSeries | null>(null);
-	const reloadedAt = useRef(-1);
-
 	useEffect(() => {
 		setActiveStudy(currentStudy);
 	}, [currentStudy]);
+	const onMeasurementsRef = useRef(props.onMeasurementsChange);
+	onMeasurementsRef.current = props.onMeasurementsChange;
+	const [tool, setTool] = useState<ReadingTool>('scroll');
+	const [measures, setMeasures] = useState<readonly ViewerMeasurement[]>([]);
+	const toolRef = useRef(tool);
+	toolRef.current = tool;
+	const readOnlyRef = useRef(readOnly);
+	readOnlyRef.current = readOnly;
+	const [keyImages, setKeyImages] = useState<ReadonlySet<string>>(new Set());
 
-	const fail = useCallback((raw: unknown) => {
-		const next = toViewerError(raw);
-		setError(next);
-		setLoading(false);
-		onErrorRef.current?.(next);
-	}, []);
-
-	// The series of the active study.
-	useEffect(() => {
-		if (!activeStudy) return;
-		const abort = new AbortController();
-		setSeriesList([]);
-		setActiveSeries(null);
-		setError(null);
-		setLoading(true);
-		fetchSeries(session, root, activeStudy, abort.signal)
-			.then((list) => {
-				setSeriesList(list);
-				setActiveSeries(list[0]?.seriesInstanceUid ?? null);
-				if (list.length === 0) setLoading(false);
-			})
-			.catch((raw) => {
-				if (!abort.signal.aborted) fail(raw);
+	const canvasRef = useRef<HTMLDivElement>(null);
+	const recoverRef = useRef<ReturnType<typeof useRecovery> | null>(null);
+	const loader = useSeriesLoader({
+		session,
+		root,
+		studyUid: activeStudy,
+		canvasRef,
+		onError: props.onError,
+		onController: (controller) => {
+			controller.tools.setReadOnly(readOnlyRef.current);
+			controller.tools.select(toolRef.current);
+		},
+		onAnnotations: (annotations: AnnotationLike[], summary, loaded) => {
+			const context = {
+				studyInstanceUid: summary.studyInstanceUid,
+				seriesInstanceUid: summary.seriesInstanceUid,
+				images: loaded.images,
+			};
+			const next = annotations.flatMap((item) => {
+				const measurement = toMeasurement(item, context);
+				return measurement ? [measurement] : [];
 			});
-		return () => abort.abort();
-	}, [activeStudy, root, session, attempt, fail]);
-
-	// The images of the active series.
-	useEffect(() => {
-		const series = seriesList.find(
-			(item) => item.seriesInstanceUid === activeSeries,
-		);
-		const element = canvasRef.current;
-		if (!series || !element) return;
-		const abort = new AbortController();
-		let controller: StackController | null = null;
-		setLoading(true);
-		setError(null);
-		void (async () => {
-			try {
-				const loaded = await fetchSeriesImages(
-					session,
-					root,
-					series,
-					abort.signal,
-				);
-				if (abort.signal.aborted) return;
-				loadedRef.current = loaded;
-				controller = await createStackController(element, {
-					onFrame: (state) => {
-						setFrame(state);
-						if (state.index >= 0 && !state.refining) setLoading(false);
-					},
-					onFrameError: (raw, imageId) => {
-						void recover(raw, imageId);
-					},
-				});
-				if (abort.signal.aborted) {
-					controller.destroy();
-					return;
-				}
-				controllerRef.current = controller;
-				await controller.show(loaded);
-			} catch (raw) {
-				if (!abort.signal.aborted) fail(raw);
-			}
-		})();
-
-		// A frame failed: probe the relay once. The session renews the ticket on a 401;
-		// when it did, the stack is loaded again at the image on screen.
-		async function recover(raw: unknown, imageId: string): Promise<void> {
-			const before = session.generation;
-			const url = stripTicketUrl(imageId);
-			try {
-				const probe = await session.fetch(url ?? '', {
-					headers: {
-						// biome-ignore lint/style/useNamingConvention: HTTP header name
-						Accept: 'multipart/related; type="application/octet-stream"',
-					},
-					signal: abort.signal,
-				});
-				void probe.body?.cancel();
-				if (probe.ok) {
-					if (reloadedAt.current !== session.generation) {
-						reloadedAt.current = session.generation;
-						await controllerRef.current?.reload();
-					} else {
-						fail({ code: 'decode', message: String(raw) });
-					}
-					return;
-				}
-				fail(new DicomWebError(errorFromStatus(probe.status, url ?? '')));
-			} catch (probeError) {
-				if (!abort.signal.aborted) fail(probeError);
-			}
-		}
-
-		return () => {
-			abort.abort();
-			controller?.destroy();
-			controllerRef.current = null;
-			loadedRef.current = null;
-		};
-	}, [seriesList, activeSeries, root, session, fail, attempt]);
+			setMeasures(next);
+			onMeasurementsRef.current?.(next);
+		},
+		onFrameError: (raw, imageId, signal) =>
+			void recoverRef.current?.(raw, imageId, signal),
+	});
+	recoverRef.current = useRecovery(session, loader.controllerRef, loader.fail);
+	const { frame, loading, error, series, controllerRef, loadedRef } = loader;
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
 		const controller = controllerRef.current;
-		if (!controller || event.altKey || event.ctrlKey || event.metaKey) return;
-		const handled = (() => {
-			switch (event.key) {
-				case 'ArrowUp':
-				case 'ArrowLeft':
-					controller.scrollBy(-1);
-					return true;
-				case 'ArrowDown':
-				case 'ArrowRight':
-					controller.scrollBy(1);
-					return true;
-				case 'Home':
-					controller.scrollTo(0);
-					return true;
-				case 'End':
-					controller.scrollTo(controller.count - 1);
-					return true;
-				default:
-					return false;
-			}
-		})();
-		if (handled) event.preventDefault();
+		const action = controller ? keyAction(event) : null;
+		if (!controller || !action) return;
+		event.preventDefault();
+		switch (action.type) {
+			case 'scroll':
+				controller.scrollBy(action.delta);
+				break;
+			case 'scrollTo':
+				controller.scrollTo(action.to === 'first' ? 0 : controller.count - 1);
+				break;
+			case 'cine':
+				controller.cine.toggle();
+				break;
+			case 'stop':
+				controller.cine.stop();
+				break;
+			case 'pan':
+				controller.tools.panBy(action.dx, action.dy);
+				break;
+			case 'zoom':
+				controller.tools.zoomBy(action.factor);
+				break;
+			case 'window':
+				controller.tools.windowBy(action.width, action.center);
+				break;
+		}
 	};
+
+	function pickTool(next: ReadingTool): void {
+		setTool(next);
+		controllerRef.current?.tools.select(next);
+	}
+
+	// A host that flips read-only keeps the viewer and its tools in step.
+	useEffect(() => {
+		controllerRef.current?.tools.setReadOnly(readOnly);
+		if (readOnly)
+			setTool((now) =>
+				MEASURE_TOOLS.includes(now) ? 'scroll' : now,
+			);
+	}, [readOnly, controllerRef, loader.activeSeries]);
+
+	// The measurements belong to the series on screen.
+	useEffect(() => {
+		return () => {
+			setMeasures([]);
+			onMeasurementsRef.current?.([]);
+		};
+	}, [loader.activeSeries]);
 
 	const current = loadedRef.current?.images[frame.index];
 	const keyId = current ? `${current.sopInstanceUid}/${current.frame}` : '';
-	const isKey = keyImages.has(keyId);
-	const series = seriesList.find(
-		(item) => item.seriesInstanceUid === activeSeries,
-	);
-	const priors = studies.filter(
-		(study) => study.studyInstanceUid !== currentStudy,
-	);
 
 	function markKeyImage(): void {
 		if (!current || !series) return;
@@ -278,100 +157,43 @@ export default function DicomViewerView(props: DicomViewerProps) {
 		});
 	}
 
-	const rootClass = className ? `dv ${className}` : 'dv';
-	const tabId = (name: Tab) => `${baseId}-tab-${name}`;
-	const panelId = `${baseId}-panel`;
-
 	return (
-		<div className={rootClass} data-read-only={readOnly || undefined}>
+		<div
+			className={props.className ? `dv ${props.className}` : 'dv'}
+			data-read-only={readOnly || undefined}
+		>
 			{header ? <div className="dv-header">{header}</div> : null}
 			<div className="dv-body">
-				<aside className="dv-panel" aria-label={messages.studies}>
-					<div className="dv-tabs" role="tablist" aria-label={messages.studies}>
-						{(['series', 'priors'] as const).map((name) => (
-							<button
-								key={name}
-								id={tabId(name)}
-								type="button"
-								role="tab"
-								className="dv-tab"
-								aria-selected={tab === name}
-								aria-controls={panelId}
-								onClick={() => setTab(name)}
-							>
-								{name === 'series' ? <LayersIcon /> : <ClockIcon />}
-								{name === 'series' ? messages.series : messages.priors}
-							</button>
-						))}
-					</div>
-					<div id={panelId} role="tabpanel" aria-labelledby={tabId(tab)}>
-						{tab === 'series' ? (
-							seriesList.length === 0 && !loading && !error ? (
-								<p className="dv-empty">{messages.empty}</p>
-							) : (
-								<ul className="dv-list">
-									{seriesList.map((item) => (
-										<li key={item.seriesInstanceUid}>
-											<button
-												type="button"
-												className="dv-item"
-												aria-current={item.seriesInstanceUid === activeSeries}
-												onClick={() => setActiveSeries(item.seriesInstanceUid)}
-											>
-												<span className="dv-item-title">
-													{item.description || item.modality}
-												</span>
-												<span className="dv-item-meta">
-													{item.modality}
-													{item.instanceCount !== null
-														? ` · ${item.instanceCount}`
-														: ''}
-												</span>
-											</button>
-										</li>
-									))}
-								</ul>
-							)
-						) : priors.length === 0 ? (
-							<p className="dv-empty">{messages.noPriors}</p>
-						) : (
-							<ul className="dv-list">
-								{[...studies].map((study) => (
-									<li key={study.studyInstanceUid}>
-										<button
-											type="button"
-											className="dv-item"
-											aria-current={study.studyInstanceUid === activeStudy}
-											onClick={() => {
-												setActiveStudy(study.studyInstanceUid);
-												setTab('series');
-											}}
-										>
-											<span className="dv-item-title">
-												{study.label ?? study.studyInstanceUid}
-											</span>
-										</button>
-									</li>
-								))}
-							</ul>
-						)}
-					</div>
-				</aside>
+				<StudyPanel
+					messages={messages}
+					seriesList={loader.seriesList}
+					activeSeries={loader.activeSeries}
+					onSeries={loader.setActiveSeries}
+					studies={studies}
+					currentStudy={currentStudy}
+					activeStudy={activeStudy}
+					onStudy={setActiveStudy}
+					pending={loading || error !== null}
+				/>
 
 				<div className="dv-main">
-					<div
-						className="dv-toolbar"
-						role="toolbar"
-						aria-label={messages.tools}
-					>
-						<button type="button" className="dv-btn" aria-pressed="true">
-							<ScrollIcon />
-							<span className="dv-btn-label">{messages.scroll}</span>
-						</button>
-						{readOnly ? (
-							<span className="dv-badge">{messages.readOnly}</span>
-						) : null}
-					</div>
+					<Toolbar
+						messages={messages}
+						tool={tool}
+						onTool={pickTool}
+						readOnly={readOnly}
+						presets={presetsFor(series?.modality)}
+						window={frame.window}
+						onPreset={(preset) =>
+							controllerRef.current?.tools.windowTo(preset.width, preset.center)
+						}
+						invert={frame.invert}
+						onInvert={() => controllerRef.current?.tools.toggleInvert()}
+						onReset={() => controllerRef.current?.tools.reset()}
+						onClearMeasures={() => controllerRef.current?.tools.clearMeasures()}
+						hasMeasures={measures.length > 0}
+						disabled={frame.count === 0}
+					/>
 
 					<div className="dv-screen">
 						<div
@@ -385,6 +207,11 @@ export default function DicomViewerView(props: DicomViewerProps) {
 							onKeyDown={onKeyDown}
 							onContextMenu={(event) => event.preventDefault()}
 						/>
+						{readOnly ? (
+							<span className="dv-badge dv-badge--screen">
+								{messages.readOnly}
+							</span>
+						) : null}
 						{loading ? (
 							<div
 								className="dv-progress"
@@ -411,63 +238,31 @@ export default function DicomViewerView(props: DicomViewerProps) {
 							</p>
 						) : null}
 						{error ? (
-							<div className="dv-error">
-								<div className="dv-error-card" role="alert">
-									<h3>
-										<AlertIcon />
-										{messages.unavailableTitle}
-									</h3>
-									<p>{describe(error, messages)}</p>
-									{error.status ? (
-										<small>
-											{messages.details}: HTTP {error.status}
-										</small>
-									) : null}
-									<button
-										type="button"
-										className="dv-btn dv-btn--filled"
-										onClick={() => setAttempt((count) => count + 1)}
-									>
-										{messages.retry}
-									</button>
-								</div>
-							</div>
+							<ErrorCard
+								error={error}
+								messages={messages}
+								onRetry={loader.retry}
+							/>
 						) : null}
 					</div>
 
-					<div className="dv-sliderrow">
-						<input
-							className="dv-slider"
-							type="range"
-							min={0}
-							max={Math.max(0, frame.count - 1)}
-							value={Math.min(frame.index, Math.max(0, frame.count - 1))}
-							disabled={frame.count < 2}
-							aria-label={messages.slice}
-							aria-valuetext={`${frame.index + 1} / ${frame.count}`}
-							onChange={(event) =>
-								controllerRef.current?.scrollTo(
-									Number(event.currentTarget.value),
-								)
-							}
-						/>
-						<span className="dv-count" aria-live="off">
-							{frame.count > 0 ? `${frame.index + 1} / ${frame.count}` : ''}
-						</span>
-						{readOnly ? null : (
-							<button
-								type="button"
-								className="dv-btn dv-btn--icon"
-								aria-pressed={isKey}
-								aria-label={isKey ? messages.keyImageMarked : messages.keyImage}
-								title={isKey ? messages.keyImageMarked : messages.keyImage}
-								disabled={!current}
-								onClick={markKeyImage}
-							>
-								<StarIcon filled={isKey} />
-							</button>
-						)}
-					</div>
+					<SliceRow
+						messages={messages}
+						index={frame.index}
+						count={frame.count}
+						onScrollTo={(index) => controllerRef.current?.scrollTo(index)}
+						playing={frame.playing}
+						onTogglePlay={() => controllerRef.current?.cine.toggle()}
+						keyImage={
+							readOnly
+								? undefined
+								: {
+										marked: keyImages.has(keyId),
+										disabled: !current,
+										onMark: markKeyImage,
+									}
+						}
+					/>
 				</div>
 			</div>
 		</div>
