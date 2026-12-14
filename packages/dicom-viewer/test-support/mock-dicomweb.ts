@@ -14,6 +14,7 @@
 import openJphFactory from '@cornerstonejs/codec-openjph/wasmjs';
 
 export const MOCK_ROOT = '/dicomweb';
+/** Variant relays for the states stories: `/dicomweb-empty`, `-fail` (500) and `-slow` (never answers). */
 export const CURRENT_STUDY = '1.2.826.0.1.3680043.8.498.10001';
 export const PRIOR_STUDY = '1.2.826.0.1.3680043.8.498.10002';
 export const CURRENT_SERIES = '1.2.826.0.1.3680043.8.498.10001.1';
@@ -180,8 +181,26 @@ export function createMockDicomWeb(options: MockOptions = {}) {
 		return json({ error: 'ticket missing or expired' }, 401);
 	}
 
+	async function variant(url: URL, request: Request): Promise<Response | null> {
+		const match = url.pathname.match(/^\/dicomweb-(empty|fail|slow)\//);
+		if (!match) return null;
+		if (match[1] === 'empty') return json([]);
+		if (match[1] === 'fail') return json({ error: 'relay down' }, 500);
+		// slow: the series list never answers, so the loading state stays on screen.
+		await new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, 120_000);
+			request.signal.addEventListener('abort', () => {
+				clearTimeout(timer);
+				resolve();
+			});
+		});
+		return json([]);
+	}
+
 	async function handle(request: Request): Promise<Response | null> {
 		const url = new URL(request.url);
+		const other = await variant(url, request);
+		if (other) return other;
 		if (!url.pathname.startsWith(MOCK_ROOT)) return null;
 		const path = url.pathname.slice(MOCK_ROOT.length);
 

@@ -1,6 +1,13 @@
+import {
+	Badge,
+	Button,
+	EmptyState,
+	ErrorState,
+	Icon,
+} from '@softistx/material/components';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { SeriesSummary } from './dicomweb';
-import { ErrorCard } from './error-card';
+import { describe } from './errors';
 import type { FrameState } from './stack';
 import type { ViewerError, ViewerMessages } from './types';
 
@@ -29,6 +36,8 @@ interface ViewScreenProps {
 	labels?: readonly MeasureLabel[];
 	/** The planes of an MPR: they replace the stack and its corner overlays. */
 	planes?: ReactNode;
+	/** On a phone the series chip opens the study sheet. */
+	onOpenStudies?: () => void;
 }
 
 /** The black screen: the image, its corner overlays, the progress and the error card. */
@@ -63,7 +72,13 @@ export function ViewScreen(props: ViewScreenProps) {
 			)}
 			{props.planes}
 			{props.readOnly ? (
-				<span className="dv-badge dv-badge--screen">{messages.readOnly}</span>
+				<Badge
+					className="dv-badge--screen"
+					variant="soft"
+					icon={<Icon name="lock" />}
+				>
+					{messages.readOnly}
+				</Badge>
 			) : null}
 			{props.loading ? (
 				<div
@@ -77,10 +92,30 @@ export function ViewScreen(props: ViewScreenProps) {
 			) : null}
 			{props.planes ? null : (
 				<>
-					{series ? (
-						<p className="dv-overlay dv-overlay--tl">
-							{series.description || series.modality}
-						</p>
+					{series || props.onOpenStudies ? (
+						<>
+							{series ? (
+								<p className="dv-overlay dv-overlay--tl dv-overlay--text">
+									{series.description || series.modality}
+								</p>
+							) : null}
+							{props.onOpenStudies ? (
+								<Button
+									variant="tonal"
+									surface="media"
+									className="dv-chip"
+									aria-haspopup="dialog"
+									onClick={props.onOpenStudies}
+								>
+									<span className="dv-chip-text">
+										{series?.description ||
+											series?.modality ||
+											messages.studies}
+									</span>
+									<Icon name="chevron-down" />
+								</Button>
+							) : null}
+						</>
 					) : null}
 					{frame.count > 0 ? (
 						<p className="dv-overlay dv-overlay--tr">
@@ -94,8 +129,29 @@ export function ViewScreen(props: ViewScreenProps) {
 					) : null}
 				</>
 			)}
+			{!series && !props.loading && !error && !props.planes ? (
+				<div className="dv-error">
+					<EmptyState
+						size="compact"
+						kind="empty"
+						description={messages.empty}
+					/>
+				</div>
+			) : null}
 			{error ? (
-				<ErrorCard error={error} messages={messages} onRetry={props.onRetry} />
+				<div className="dv-error">
+					<ErrorState
+						size="compact"
+						title={messages.unavailableTitle}
+						{...(describe(error, messages) === messages.unavailableTitle
+							? {}
+							: { description: describe(error, messages) })}
+						error={error}
+						onRetry={props.onRetry}
+						retryVariant="filled"
+						retryLabel={messages.retry}
+					/>
+				</div>
 			) : null}
 		</div>
 	);

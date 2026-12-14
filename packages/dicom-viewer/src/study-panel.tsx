@@ -1,10 +1,14 @@
 import {
+	EmptyState,
+	Icon,
 	IconButton,
+	ListTile,
 	Sheet,
 	SheetContent,
 	SheetDescription,
 	SheetHeader,
 	SheetTitle,
+	Skeleton,
 	Tabs,
 	TabsContent,
 	TabsList,
@@ -14,25 +18,14 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import type { SeriesSummary } from './dicomweb';
 import { formatMeasurement } from './format-measure';
-import {
-	AngleIcon,
-	ChevronIcon,
-	ClockIcon,
-	CompareIcon,
-	LayersIcon,
-	LengthIcon,
-	RoiIcon,
-	RulerIcon,
-	TrashIcon,
-} from './icons';
 import type { ViewerMeasurement, ViewerMessages, ViewerStudy } from './types';
 
 type Tab = 'series' | 'priors' | 'measures';
 
 const KIND_ICON = {
-	length: <LengthIcon />,
-	angle: <AngleIcon />,
-	roi: <RoiIcon />,
+	length: <Icon name="ruler" />,
+	angle: <Icon name="angle-left" />,
+	roi: <Icon name="draw-polygon" />,
 } as const;
 
 interface StudyPanelProps {
@@ -46,6 +39,13 @@ interface StudyPanelProps {
 	onStudy(uid: string): void;
 	/** True while the series are loading or failed: no "empty" message then. */
 	pending: boolean;
+	/** True while the series list is being fetched: the rows are placeholders. */
+	loading: boolean;
+	/** The study sheet (phone), controlled so the image's chip can open it. */
+	open: boolean;
+	onOpenChange(open: boolean): void;
+	/** Dark chrome: the portaled sheet wears the same scope as the viewer. */
+	dark?: boolean;
 	/** The measurements of the series on screen; absent in read-only mode. */
 	measures?:
 		| {
@@ -74,7 +74,7 @@ interface StudyPanelProps {
 export function StudyPanel(props: StudyPanelProps) {
 	const { messages, seriesList, activeSeries, studies, measures } = props;
 	const [tab, setTab] = useState<Tab>('series');
-	const [open, setOpen] = useState(false);
+	const { open, onOpenChange: setOpen } = props;
 	const others = studies.filter(
 		(study) => study.studyInstanceUid !== props.activeStudy,
 	);
@@ -87,9 +87,14 @@ export function StudyPanel(props: StudyPanelProps) {
 		measures: messages.measures,
 	};
 	const icon: Record<Tab, ReactElement> = {
-		series: <LayersIcon />,
-		priors: <ClockIcon />,
-		measures: <RulerIcon />,
+		series: <Icon name="layer-group" />,
+		priors: <Icon name="clock-rotate-left" />,
+		measures: <Icon name="ruler" />,
+	};
+	const counts: Record<Tab, number | undefined> = {
+		series: props.loading ? undefined : seriesList.length,
+		priors: others.length,
+		measures: measures?.items.length,
 	};
 	const summary =
 		seriesList.find((item) => item.seriesInstanceUid === activeSeries)
@@ -101,128 +106,150 @@ export function StudyPanel(props: StudyPanelProps) {
 			onValueChange={(next) => setTab(next as Tab)}
 			className="dv-tabs"
 		>
-			<TabsList aria-label={messages.studies}>
+			<TabsList
+				aria-label={messages.studies}
+				{...(closeOnPick ? {} : { compactLabels: 'none' as const })}
+			>
 				{tabs.map((name) => (
-					<TabsTrigger key={name} value={name} icon={icon[name]}>
+					<TabsTrigger
+						key={name}
+						value={name}
+						icon={icon[name]}
+						{...(counts[name] === undefined ? {} : { count: counts[name] })}
+					>
 						{label[name]}
-						{name === 'measures' && measures && measures.items.length > 0 ? (
-							<span className="dv-tab-count">{measures.items.length}</span>
-						) : null}
 					</TabsTrigger>
 				))}
 			</TabsList>
 			<TabsContent value="series" className="dv-tabpanel">
-				{seriesList.length === 0 && !props.pending ? (
-					<p className="dv-empty">{messages.empty}</p>
+				{props.loading && seriesList.length === 0 ? (
+					<div
+						className="dv-skeleton"
+						role="status"
+						aria-label={messages.loading}
+					>
+						{[0, 1, 2, 3].map((row) => (
+							<div key={row} className="dv-skeleton-row">
+								<Skeleton className="dv-skeleton-icon" />
+								<div className="dv-skeleton-text">
+									<Skeleton className="dv-skeleton-line" />
+									<Skeleton className="dv-skeleton-line dv-skeleton-line--short" />
+								</div>
+							</div>
+						))}
+					</div>
+				) : seriesList.length === 0 && !props.pending ? (
+					<EmptyState
+						size="compact"
+						kind="empty"
+						description={messages.empty}
+					/>
 				) : (
 					<ul className="dv-list">
 						{seriesList.map((item) => (
-							<li key={item.seriesInstanceUid}>
-								<button
-									type="button"
-									className="dv-item"
-									aria-current={item.seriesInstanceUid === activeSeries}
-									onClick={() => {
-										props.onSeries(item.seriesInstanceUid);
-										if (closeOnPick) setOpen(false);
-									}}
-								>
-									<span className="dv-item-title">
-										{item.description || item.modality}
-									</span>
-									<span className="dv-item-meta">
-										{item.modality}
-										{item.instanceCount !== null
-											? ` · ${item.instanceCount}`
-											: ''}
-									</span>
-								</button>
-							</li>
+							<ListTile
+								as="li"
+								key={item.seriesInstanceUid}
+								size="sm"
+								leading={<Icon name="layer-group" />}
+								title={item.description || item.modality}
+								subtitle={`${item.modality}${item.instanceCount !== null ? ` · ${item.instanceCount}` : ''}`}
+								selected={item.seriesInstanceUid === activeSeries}
+								onClick={() => {
+									props.onSeries(item.seriesInstanceUid);
+									if (closeOnPick) setOpen(false);
+								}}
+							/>
 						))}
 					</ul>
 				)}
 			</TabsContent>
 			<TabsContent value="priors" className="dv-tabpanel">
 				{others.length === 0 ? (
-					<p className="dv-empty">{messages.noPriors}</p>
+					<EmptyState
+						size="compact"
+						kind="empty"
+						description={messages.noPriors}
+					/>
 				) : (
 					<ul className="dv-list">
-						{others.map((study) => (
-							<li key={study.studyInstanceUid} className="dv-row">
-								<button
-									type="button"
-									className="dv-item"
+						{others.map((study) => {
+							const name = study.label ?? study.studyInstanceUid;
+							return (
+								<ListTile
+									as="li"
+									key={study.studyInstanceUid}
+									size="sm"
+									leading={<Icon name="clock-rotate-left" />}
+									title={name}
 									onClick={() => {
 										props.onStudy(study.studyInstanceUid);
 										setTab('series');
 									}}
-								>
-									<span className="dv-item-title">
-										{study.label ?? study.studyInstanceUid}
-									</span>
-								</button>
-								{props.compare ? (
-									<IconButton
-										variant="tonal"
-										size="sm"
-										aria-pressed={
-											props.compare.active &&
-											props.compare.prior === study.studyInstanceUid
-										}
-										aria-label={`${messages.compare}: ${study.label ?? study.studyInstanceUid}`}
-										tooltip={`${messages.compare}: ${study.label ?? study.studyInstanceUid}`}
-										onClick={() => {
-											props.compare?.onCompare(study.studyInstanceUid);
-											if (closeOnPick) setOpen(false);
-										}}
-									>
-										<CompareIcon />
-									</IconButton>
-								) : null}
-							</li>
-						))}
+									actions={
+										props.compare ? (
+											<IconButton
+												variant="ghost"
+												size="sm"
+												aria-pressed={
+													props.compare.active &&
+													props.compare.prior === study.studyInstanceUid
+												}
+												aria-label={`${messages.compare}: ${name}`}
+												tooltip={`${messages.compare}: ${name}`}
+												onClick={() => {
+													props.compare?.onCompare(study.studyInstanceUid);
+													if (closeOnPick) setOpen(false);
+												}}
+											>
+												<Icon name="code-compare" />
+											</IconButton>
+										) : undefined
+									}
+								/>
+							);
+						})}
 					</ul>
 				)}
 			</TabsContent>
 			{measures ? (
 				<TabsContent value="measures" className="dv-tabpanel">
 					{measures.items.length === 0 ? (
-						<p className="dv-empty">{messages.noMeasures}</p>
+						<EmptyState
+							size="compact"
+							kind="empty"
+							description={messages.noMeasures}
+						/>
 					) : (
 						<ul className="dv-list">
 							{measures.items.map((item) => {
 								const image = measures.imageOf(item);
 								return (
-									<li key={item.id} className="dv-row">
-										<button
-											type="button"
-											className="dv-item"
-											title={messages.showImage}
-											onClick={() => {
-												measures.onShow(item);
-												if (closeOnPick) setOpen(false);
-											}}
-										>
-											<span className="dv-item-title dv-measure-value">
-												{KIND_ICON[item.kind]}
-												{formatMeasurement(item)}
-											</span>
-											{image === null ? null : (
-												<span className="dv-item-meta">
-													{messages.image} {image}
-												</span>
-											)}
-										</button>
-										<IconButton
-											variant="ghost"
-											size="sm"
-											aria-label={messages.deleteMeasure}
-											tooltip={messages.deleteMeasure}
-											onClick={() => measures.onDelete(item)}
-										>
-											<TrashIcon />
-										</IconButton>
-									</li>
+									<ListTile
+										as="li"
+										key={item.id}
+										size="sm"
+										leading={KIND_ICON[item.kind]}
+										title={formatMeasurement(item)}
+										subtitle={
+											image === null ? undefined : `${messages.image} ${image}`
+										}
+										onClick={() => {
+											measures.onShow(item);
+											if (closeOnPick) setOpen(false);
+										}}
+										actions={
+											<IconButton
+												variant="ghost"
+												size="sm"
+												aria-label={messages.deleteMeasure}
+												tooltip={messages.deleteMeasure}
+												onClick={() => measures.onDelete(item)}
+											>
+												<Icon name="trash" />
+											</IconButton>
+										}
+									/>
 								);
 							})}
 						</ul>
@@ -233,23 +260,15 @@ export function StudyPanel(props: StudyPanelProps) {
 	);
 
 	return (
-		<aside className="dv-panel" aria-label={messages.studies} data-open={open}>
-			<button
-				type="button"
-				className="dv-panel-toggle"
-				aria-haspopup="dialog"
-				aria-expanded={open}
-				onClick={() => setOpen(true)}
-			>
-				<LayersIcon />
-				<span className="dv-panel-summary">{summary}</span>
-				<span className="dv-panel-chevron">
-					<ChevronIcon />
-				</span>
-			</button>
+		<aside className="dv-panel" aria-label={messages.studies}>
 			<div className="dv-panel-body">{content(false)}</div>
 			<Sheet open={open} onOpenChange={setOpen}>
-				<SheetContent side="bottom" className="dv-sheet" withCloseButton>
+				<SheetContent
+					side="bottom"
+					className={props.dark ? 'dv-sheet dark' : 'dv-sheet'}
+					data-chrome={props.dark ? 'dark' : undefined}
+					withCloseButton
+				>
 					<SheetHeader>
 						<SheetTitle>{messages.studies}</SheetTitle>
 						<SheetDescription className="dv-sr">{summary}</SheetDescription>

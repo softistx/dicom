@@ -1,3 +1,4 @@
+import { FileCard, ResponsiveGrid } from '@softistx/material/components';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Suspense, useEffect, useState } from 'react';
 import { DicomViewer, type KeyImage, type TicketGetter } from '../src';
@@ -14,7 +15,7 @@ const studies = [
 	{ studyInstanceUid: CURRENT, label: 'Synthetic CT', current: true },
 ];
 
-function Thumbnail({ keyImage }: { keyImage: KeyImage }) {
+function Thumbnail({ keyImage, at }: { keyImage: KeyImage; at: number }) {
 	const [url, setUrl] = useState<string>();
 	useEffect(() => {
 		const next = URL.createObjectURL(keyImage.image);
@@ -22,24 +23,27 @@ function Thumbnail({ keyImage }: { keyImage: KeyImage }) {
 		return () => URL.revokeObjectURL(next);
 	}, [keyImage.image]);
 	return (
-		<figure style={{ margin: 0, display: 'grid', gap: '0.25rem' }}>
-			{url ? (
-				<img
-					src={url}
-					alt="Marked slice"
-					data-testid="key-image"
-					style={{ width: '6rem', borderRadius: '0.5rem' }}
-				/>
-			) : null}
-			<figcaption
-				data-testid="key-image-refs"
-				title={`W ${keyImage.windowWidth} L ${keyImage.windowCenter}, ${keyImage.image.type}`}
-				style={{ fontSize: '0.75rem' }}
-			>
-				frame {keyImage.frame}, W {keyImage.windowWidth} L{' '}
-				{keyImage.windowCenter}, {keyImage.image.type}
-			</figcaption>
-		</figure>
+		<FileCard
+			name={`Key image ${at + 1}`}
+			data-testid="key-image-refs"
+			data-refs={`frame ${keyImage.frame}, W ${keyImage.windowWidth} L ${keyImage.windowCenter}, ${keyImage.image.type}`}
+			meta={`Frame ${keyImage.frame}`}
+			icon={
+				url ? (
+					<img
+						src={url}
+						alt="Marked slice"
+						data-testid="key-image"
+						style={{
+							width: '3rem',
+							height: '3rem',
+							objectFit: 'cover',
+							borderRadius: '0.5rem',
+						}}
+					/>
+				) : undefined
+			}
+		/>
 	);
 }
 
@@ -81,25 +85,20 @@ export const HostReceivesKeyImages: Story = {
 				</div>
 				<section
 					aria-label="Key images"
-					style={{
-						display: 'flex',
-						flexWrap: 'wrap',
-						alignItems: 'start',
-						gap: '0.75rem',
-						padding: '0.75rem',
-						minHeight: '2rem',
-						border:
-							'1px solid color-mix(in oklab, currentColor 15%, transparent)',
-						borderRadius: '0.75rem',
-					}}
+					style={{ display: 'grid', gap: '0.5rem' }}
 				>
 					<strong>Key images ({received.length})</strong>
-					{received.map((keyImage, at) => (
-						<Thumbnail
-							key={`${keyImage.sopInstanceUid}-${at}`}
-							keyImage={keyImage}
-						/>
-					))}
+					{received.length > 0 ? (
+						<ResponsiveGrid>
+							{received.map((keyImage, at) => (
+								<Thumbnail
+									key={`${keyImage.sopInstanceUid}-${at}`}
+									keyImage={keyImage}
+									at={at}
+								/>
+							))}
+						</ResponsiveGrid>
+					) : null}
 				</section>
 			</div>
 		);

@@ -50,7 +50,7 @@ Frames arrive as HTJ2K when `dicom-server` has transcoded the study ([htj2k](./h
 
 ## Content-Security-Policy and bundler
 
-Works under a nonce CSP with at most `script-src 'self' 'nonce-…' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data: blob:`. Wrap the app in material's `NonceProvider` so injected `<style>` elements carry the nonce. With Vite, alias `events` to `events/events.js` and add the `events` package (vtk.js extends Node's `events`).
+Works under a nonce CSP with at most `script-src 'self' 'nonce-…' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob:`. Wrap the app in material's `NonceProvider` so injected `<style>` elements carry the nonce. If your Vite setup resolves `events` to its browser shim, alias it to `events/events.js` (see [troubleshooting](./troubleshooting.md)). Icons need material's `IconSpritesProvider` with a served sprite sheet; `chrome="dark"` keeps the frame dark in a light page.
 
 ## Limits
 

@@ -2,4 +2,4 @@
 '@softistx/dicom-viewer': minor
 ---
 
-Remaster the viewer UI. The toolbar, slice row, study panel and error card use `@softistx/material` controls (icon buttons with tooltips and a clear pressed state, a Slider, Tabs, responsive mode buttons). On a phone the series panel opens in a bottom sheet and the secondary tools fold into a "More tools" sheet, with 44 px targets. New optional message `moreTools`. The public props and events are unchanged.
+Remaster the viewer UI on `@softistx/material` 3.437.0 (the new peer floor): a docked Toolbar with a "More tools" overflow, ListTile rows, Badge, EmptyState, ErrorState and Skeleton states, material icons (mount `IconSpritesProvider` with served sprites; see the README). On a phone the image takes the screen: a chip on the image opens the studies in a sheet and the slice slider is a thin bar under the image. New optional `chrome="dark"` prop and `moreTools` message. The public props and events are otherwise unchanged. `img-src` no longer needs `data:`.

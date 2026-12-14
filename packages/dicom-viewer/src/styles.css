@@ -47,7 +47,7 @@
 
 .dv-body {
 	display: grid;
-	grid-template-columns: 16rem minmax(0, 1fr);
+	grid-template-columns: 21rem minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr);
 	gap: 0.75rem;
 	min-height: 0;
@@ -82,49 +82,6 @@
 	min-height: 0;
 }
 
-.dv-item {
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 0.125rem;
-	width: 100%;
-	min-height: 2.75rem;
-	padding: 0.5rem 0.75rem;
-	border: 1px solid var(--dv-border);
-	border-radius: calc(var(--dv-radius) - 0.125rem);
-	background: var(--dv-card);
-	color: inherit;
-	font: inherit;
-	text-align: start;
-	cursor: pointer;
-	transition: background-color 120ms;
-}
-
-.dv-item:hover:not([aria-current="true"]) {
-	background: var(--dv-surface);
-}
-
-.dv-item:active:not([aria-current="true"]) {
-	background: var(--dv-surface-high);
-}
-
-.dv-item[aria-current="true"] {
-	background: var(--dv-tint);
-	border-color: color-mix(in oklab, var(--dv-primary) 45%, transparent);
-}
-
-.dv-item-title {
-	font-weight: 500;
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-
-.dv-item-meta {
-	color: var(--dv-fg);
-	font-size: 0.75rem;
-}
-
 .dv-empty {
 	margin: 0;
 	padding: 1rem;
@@ -139,65 +96,9 @@
 	min-height: 0;
 }
 
-.dv-toolbar {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem 0.75rem;
-	flex-wrap: wrap;
-	padding: 0.375rem;
-	background: var(--dv-card);
-	border: 1px solid var(--dv-border);
-	border-radius: var(--dv-radius);
-}
-
 .dv :focus-visible {
 	outline: 2px solid var(--dv-ring);
 	outline-offset: 2px;
-}
-
-.dv-group {
-	margin: 0;
-	min-width: 0;
-	border: 0;
-	display: flex;
-	align-items: center;
-	gap: 0.25rem;
-	padding: 0 0.5rem 0 0;
-	border-inline-end: 1px solid var(--dv-border);
-}
-
-.dv-group:last-of-type {
-	padding-inline-end: 0;
-	border-inline-end: 0;
-}
-
-.dv-tool {
-	flex: none;
-}
-
-.dv-secondary {
-	display: contents;
-}
-
-.dv-more {
-	display: none;
-}
-
-.dv-badge {
-	margin-inline-start: auto;
-	padding: 0.125rem 0.625rem;
-	border-radius: 999px;
-	background: var(--dv-surface-high);
-	color: var(--dv-muted-fg);
-	font-size: 0.75rem;
-}
-
-.dv-download {
-	margin-inline-start: auto;
-}
-
-.dv-download + .dv-badge {
-	margin-inline-start: 0.5rem;
 }
 
 .dv-screen {
@@ -323,47 +224,20 @@
 	align-items: center;
 	justify-content: center;
 	padding: 1rem;
+	pointer-events: none;
 }
 
-.dv-error-card {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 0.5rem;
-	max-width: 24rem;
+/* The state sits on an opaque card over the dark screen. */
+.dv-error > * {
+	pointer-events: auto;
+	width: min(100%, 26rem);
+	height: auto;
+	min-height: 0;
+	max-width: 26rem;
 	padding: 1rem;
 	border-radius: var(--dv-radius);
 	background: var(--dv-card);
 	color: var(--dv-fg);
-	border: 1px solid var(--dv-error);
-}
-
-.dv-error-card h3 {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	margin: 0;
-	font-size: 1rem;
-	color: var(--dv-error);
-}
-
-.dv-error-card p {
-	margin: 0;
-}
-
-.dv-error-card small {
-	color: var(--dv-muted-fg);
-	overflow-wrap: anywhere;
-}
-
-.dv-sliderrow {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	padding: 0.25rem 0.5rem;
-	background: var(--dv-card);
-	border: 1px solid var(--dv-border);
-	border-radius: var(--dv-radius);
 }
 
 .dv-slider {
@@ -389,100 +263,8 @@
 	}
 
 	.dv-panel {
-		max-height: 11rem;
+		max-height: 14rem;
 	}
-}
-
-.dv-badge--screen {
-	display: none;
-}
-
-@container dv (max-width: 30rem) {
-	/* Thumb reach: the toolbar goes under the slider, wrapping, 44 px targets. */
-	.dv-toolbar {
-		order: 3;
-		/* Every tool and mode stays reachable: the row wraps instead of scrolling sideways. */
-		row-gap: 0.25rem;
-	}
-
-	.dv-group {
-		flex: none;
-		padding-inline-end: 0;
-		border-inline-end: 0;
-	}
-
-	.dv-tool {
-		min-height: 2.75rem;
-		min-width: 2.75rem;
-	}
-
-	/* Measures, modes and the image tools fold into the More sheet. */
-	.dv-secondary {
-		display: none;
-	}
-
-	.dv-more {
-		display: inline-flex;
-	}
-
-	.dv-badge--toolbar {
-		display: none;
-	}
-
-	.dv-download {
-		margin-inline-start: auto;
-		min-height: 2.75rem;
-		min-width: 2.75rem;
-	}
-
-	.dv-preset,
-	.dv-preset > * {
-		width: 6.25rem;
-		max-width: 6.25rem;
-	}
-
-	.dv-badge--screen {
-		display: inline-flex;
-		position: absolute;
-		inset-block-end: 0.5rem;
-		inset-inline-end: 0.5rem;
-		margin: 0;
-		background: color-mix(in oklab, var(--dv-screen) 80%, transparent);
-		color: var(--dv-screen-fg);
-	}
-}
-
-/* Panel: the disclosure toggle shows on a phone only. */
-.dv-panel-toggle {
-	display: none;
-	align-items: center;
-	gap: 0.5rem;
-	min-height: 2.75rem;
-	padding: 0 0.75rem;
-	border: 0;
-	background: transparent;
-	color: var(--dv-fg);
-	font: inherit;
-	font-weight: 500;
-	text-align: start;
-	cursor: pointer;
-}
-
-.dv-panel-summary {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.dv-panel-chevron {
-	display: inline-flex;
-	transition: transform 150ms;
-}
-
-.dv-panel-chevron {
-	transform: rotate(-90deg);
 }
 
 .dv-panel-body {
@@ -496,43 +278,6 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-}
-
-.dv-tab-count {
-	min-width: 1.25rem;
-	padding: 0 0.375rem;
-	line-height: 1.25rem;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
-	color: var(--dv-primary-text);
-	font-size: 0.75rem;
-	font-variant-numeric: tabular-nums;
-	text-align: center;
-}
-
-.dv-row {
-	display: flex;
-	align-items: center;
-	gap: 0.25rem;
-}
-
-.dv-measure-value {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.5rem;
-	font-variant-numeric: tabular-nums;
-}
-
-.dv-measure-value svg {
-	width: 1rem;
-	height: 1rem;
-	color: var(--dv-primary-text);
-}
-
-/* Toolbar: the preset select. */
-.dv-preset {
-	min-width: 8.5rem;
-	max-width: 11rem;
 }
 
 /* Layouts: two panes of a comparison, three planes of an MPR. */
@@ -626,18 +371,164 @@
 	}
 }
 
+/* The bottom sheets (portaled outside .dv): the study panel. */
+.dv-sheet {
+	display: flex;
+	flex-direction: column;
+	max-height: min(85dvh, 36rem);
+	color: var(--dv-fg);
+	font: 400 0.875rem / 1.4 var(--font-sans, system-ui, sans-serif);
+}
+
+.dv-sheet-body {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.dv-sheet .dv-tabpanel {
+	max-height: 55dvh;
+}
+
+/* The bar above the image (desktop) or under it (phone): the toolbar and the read-only badge. */
+.dv-bar {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.dv-toolbar {
+	flex: 1;
+	min-width: 0;
+}
+
+.dv-stage {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+.dv-stage[data-layout="solo"] {
+	background: var(--dv-screen);
+	border-radius: var(--dv-radius);
+	overflow: hidden;
+}
+
+.dv-stage[data-layout="solo"] .dv-screen {
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
+}
+
+/* The scrubber: a thin bar on the image's bottom edge. */
+.dv-scrub {
+	flex: none;
+	display: flex;
+	align-items: center;
+	height: 1.75rem;
+	padding-inline: 0.75rem;
+	background: var(--dv-screen);
+}
+
+.dv-stage[data-layout="compare"] .dv-scrub {
+	background: var(--dv-screen);
+	border-radius: var(--dv-radius);
+	margin-block-start: 0.5rem;
+}
+
+.dv-slider {
+	flex: 1;
+	min-width: 0;
+}
+
+/* The series chip opens the study sheet on a phone; the plain label shows elsewhere. */
+.dv-chip {
+	display: none;
+	position: absolute;
+	inset-block-start: 0.5rem;
+	inset-inline-start: 0.5rem;
+	max-width: calc(100% - 7rem);
+	min-height: 2.75rem;
+}
+
+.dv-chip-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dv-badge--screen {
+	display: none;
+}
+
+.dv-skeleton {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding: 0.75rem;
+}
+
+.dv-skeleton-row {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.dv-skeleton-icon {
+	flex: none;
+	width: 2rem;
+	height: 2rem;
+}
+
+.dv-skeleton-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-width: 0;
+}
+
+.dv-skeleton-line {
+	height: 0.75rem;
+	width: 80%;
+}
+
+.dv-skeleton-line--short {
+	width: 45%;
+}
+
 @container dv (max-width: 30rem) {
-	.dv-panel-toggle {
-		display: flex;
+	/* The image takes the screen: the toolbar docks under it, the panel is the sheet. */
+	.dv-body {
+		grid-template-rows: minmax(0, 1fr);
 	}
 
 	.dv-panel {
-		max-height: none;
+		display: none;
 	}
 
-	/* The panel's content opens in a bottom sheet on a phone. */
-	.dv-panel-body {
+	.dv-bar {
+		order: 2;
+	}
+
+	.dv-chip {
+		display: inline-flex;
+	}
+
+	.dv-overlay--text,
+	.dv-badge--toolbar {
 		display: none;
+	}
+
+	.dv-badge--screen {
+		display: inline-flex;
+		position: absolute;
+		inset-block-end: 2.25rem;
+		inset-inline-end: 0.5rem;
 	}
 
 	.dv-views {
@@ -656,51 +547,15 @@
 	}
 }
 
-/* The bottom sheets (portaled outside .dv): the More tools and the study panel. */
-.dv-sheet {
-	display: flex;
-	flex-direction: column;
-	max-height: min(85dvh, 36rem);
-	color: var(--dv-fg);
-	font: 400 0.875rem / 1.4 var(--font-sans, system-ui, sans-serif);
-}
-
-.dv-sheet-tools {
-	display: flex;
-	flex-direction: column;
-	gap: 0.75rem;
-	padding: 0.5rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
-	overflow-y: auto;
-}
-
-.dv-sheet-tools .dv-group {
-	flex-wrap: wrap;
-	padding: 0;
-	border: 0;
-	gap: 0.5rem;
-}
-
-.dv-sheet-tools .dv-group[aria-label]::before {
-	content: attr(aria-label);
-	flex: 0 0 100%;
-	color: var(--dv-muted-fg);
-	font-size: 0.75rem;
-	font-weight: 500;
-}
-
-.dv-sheet-tools .dv-preset {
-	flex: 1 1 100%;
-	max-width: none;
-}
-
-.dv-sheet-body {
-	display: flex;
-	flex-direction: column;
-	flex: 1;
-	min-height: 0;
-	padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-.dv-sheet .dv-tabpanel {
-	max-height: 55dvh;
+/* Dark chrome: the frame reads dark inside a light host (the image area always is). */
+.dv[data-chrome="dark"],
+.dv-sheet[data-chrome="dark"] {
+	color-scheme: dark;
+	--dv-bg: #14131a;
+	--dv-fg: #ece9f6;
+	--dv-muted-fg: #aaa6bb;
+	--dv-surface: #1d1b26;
+	--dv-surface-high: #26232f;
+	--dv-card: #1b1923;
+	--dv-border: #34303f;
 }

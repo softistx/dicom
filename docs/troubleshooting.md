@@ -62,6 +62,19 @@ The importing mark expired: a commit that ran longer than 30 minutes lost it, an
 
 Delivery is at least once; deduplicate on `eventId`.
 
+## Viewer
+
+### The viewer fails on `EventEmitter` in a Vite app
+
+vtk.js (a Cornerstone dependency) extends Node's `events`. The viewer depends on the `events` package and the repository's own Vite build resolves it without any alias, but a consumer whose bundler resolves the bare `events` to its browser shim (Vite's "externalized for browser compatibility" module) breaks when vtk.js reads `EventEmitter` from it. The exact message was reported without its text and could not be reproduced on the fixture, so quote yours when you report it. The fix is the alias:
+
+```ts
+// vite.config.ts
+resolve: { alias: { events: 'events/events.js' } }
+```
+
+with `events` installed in the app (`bun add events`).
+
 ## Deploy
 
 ### `/health` is `503`

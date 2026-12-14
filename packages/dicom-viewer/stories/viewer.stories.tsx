@@ -1,3 +1,4 @@
+import { EntityHeader } from '@softistx/material/components';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Suspense } from 'react';
 import { DicomViewer, type TicketGetter } from '../src';
@@ -54,9 +55,15 @@ export const Default: Story = {
 	tags: ['preview'],
 	args: {
 		header: (
-			<div style={{ padding: '0.75rem 1rem' }}>
-				<strong>Synthetic phantom</strong> <span>Test data, no patient</span>
-			</div>
+			<EntityHeader
+				headingLevel={2}
+				title="Synthetic phantom"
+				avatar={{ name: 'Synthetic phantom' }}
+				metadata={[
+					{ label: 'Exam', value: 'CT, 24 slices' },
+					{ label: 'Source', value: 'Test data, no patient' },
+				]}
+			/>
 		),
 	},
 };
@@ -67,4 +74,24 @@ export const ReadOnly: Story = { args: { readOnly: true } };
 /** Viewing tools, with the MPR and compare modes a host may switch on. */
 export const ReadOnlyWithModes: Story = {
 	args: { readOnly: true, mpr: true, compare: true },
+};
+
+/** The series list is still loading: the panel shows placeholders, the screen a progress line. */
+export const Loading: Story = {
+	args: { dicomWebRoot: '/dicomweb-slow' },
+};
+
+/** The relay answers 500: an error state with a Retry on the screen. */
+export const FailedFetch: Story = {
+	args: { dicomWebRoot: '/dicomweb-fail' },
+};
+
+/** A study with no viewable series: an empty state, not a blank screen. */
+export const EmptyStudy: Story = {
+	args: { dicomWebRoot: '/dicomweb-empty' },
+};
+
+/** The frame drawn dark inside a light host, as a reading room. */
+export const DarkChrome: Story = {
+	args: { chrome: 'dark' },
 };

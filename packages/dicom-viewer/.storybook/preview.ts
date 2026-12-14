@@ -3,6 +3,7 @@ import './material.css';
 import '@softistx/material/themes/lavande.css';
 import '../src/styles.css';
 import { NonceProvider } from '@softistx/material';
+import { IconSpritesProvider } from '@softistx/material/components';
 import type { Preview } from '@storybook/react-vite';
 
 const preview: Preview = {
@@ -23,7 +24,15 @@ const preview: Preview = {
 			root.classList.toggle('dark', dark);
 			document.body.style.background = 'var(--background)';
 			// Select and ScrollArea inject a <style>; it carries the page's CSP nonce.
-			return createElement(NonceProvider, null, Story());
+			return createElement(
+				NonceProvider,
+				null,
+				createElement(
+					IconSpritesProvider,
+					{ base: '/assets/icons/sprites/', edition: 'free' },
+					Story(),
+				),
+			);
 		},
 	],
 };

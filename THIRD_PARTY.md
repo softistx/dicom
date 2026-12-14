@@ -22,6 +22,7 @@ Orthanc is pinned as `orthancteam/orthanc:26.11.1` at the multi-arch index diges
 | Storybook, Vite, Playwright | MIT / Apache-2.0 | | Dev tools of the viewer package only, never shipped. |
 | OpenJPH (HTJ2K encoder, see below) | BSD-2-Clause | https://github.com/aous72/OpenJPH/blob/master/LICENSE | Built from tag 0.33.0 (sha256-checked) in `dicom-server`'s image; its LICENSE is kept at `/usr/share/licenses/openjph/LICENSE`. |
 | `@cornerstonejs/codec-openjph` | MIT | | HTJ2K decoding in the viewer (slice 14). |
+| Font Awesome Free (`@fortawesome/fontawesome-free`, the SVG sprites) | CC BY 4.0 (icons) | https://fontawesome.com/license/free | Dev-only: Storybook serves the Free `solid`, `regular` and `brands` sprites so the harness draws what hosts see. Never published in the package; attribution is the licence's own banner inside each sprite. |
 | `@softistx/material` | Private | | A peer of the viewer only; its icons are used at runtime and never copied here. |
 
 The AGPL network clause applies to a modified plugin; none is modified. Our own code (MIT) reaches Orthanc over HTTP and DICOM only, never linking it.

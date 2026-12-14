@@ -40,7 +40,8 @@
 	},
 	"devDependencies": {
 		"@cornerstonejs/codec-openjph": "2.4.11",
-		"@softistx/material": "3.435.1",
+		"@fortawesome/fontawesome-free": "^7.3.1",
+		"@softistx/material": "3.437.0",
 		"@storybook/react-vite": "11.0.5",
 		"@tailwindcss/vite": "^4",
 		"@types/bun": "^1.4.5",
@@ -68,6 +69,6 @@
 	"peerDependencies": {
 		"react": "^19.3.0",
 		"react-dom": "^19.3.0",
-		"@softistx/material": ">=3.435.1"
+		"@softistx/material": ">=3.437.0"
 	}
 }

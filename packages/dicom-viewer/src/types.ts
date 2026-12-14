@@ -170,6 +170,12 @@ export interface DicomViewerProps {
 	compare?: boolean;
 	/** Host content above the viewer (patient and exam identity, the report action). */
 	header?: ReactNode;
+	/**
+	 * `'dark'` draws the viewer frame (toolbar, panel, sheets) in the dark theme, whatever
+	 * the host's theme, as a reading room. The default follows the host. The toolbar's
+	 * More menu is portaled by the host's component library and keeps the host theme.
+	 */
+	chrome?: 'dark';
 	messages?: Partial<ViewerMessages>;
 	className?: string;
 }
