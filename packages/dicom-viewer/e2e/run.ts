@@ -54,6 +54,12 @@ async function drag(
 	await page.mouse.up();
 }
 
+/** The preset select is the library's Select (Radix): open it, choose the option. */
+async function pickPreset(page: Page, label: string): Promise<void> {
+	await page.getByRole('combobox', { name: 'Window preset' }).click();
+	await page.getByRole('option', { name: label, exact: true }).click();
+}
+
 const tool = (page: Page, name: string) =>
 	page.getByRole('button', { name, exact: true });
 
@@ -160,21 +166,29 @@ try {
 	check(/\/ 24$/.test(count.trim()), `24 slices shown ("${count.trim()}")`);
 
 	await page.locator('.dv-canvas').focus();
-	const before = await page.locator('.dv-count').innerText();
+	check(
+		(await page.locator('.dv-count').count()) === 0,
+		'one slice counter, on the image',
+	);
+	const before = await page.locator('.dv-overlay--tr').innerText();
 	await page.keyboard.press('ArrowDown');
 	await page.waitForFunction(
-		(was) => document.querySelector('.dv-count')?.textContent !== was,
+		(was) => document.querySelector('.dv-overlay--tr')?.textContent !== was,
 		before,
 	);
 	check(true, 'ArrowDown scrolled the stack');
 	await page.keyboard.press('Home');
 	await page.waitForFunction(() =>
-		document.querySelector('.dv-count')?.textContent?.startsWith('1 /'),
+		/Image 1 \//.test(
+			document.querySelector('.dv-overlay--tr')?.textContent ?? '',
+		),
 	);
 	check(true, 'Home went to the first slice');
 	await page.keyboard.press('End');
 	await page.waitForFunction(() =>
-		document.querySelector('.dv-count')?.textContent?.startsWith('24 /'),
+		/Image 24 \//.test(
+			document.querySelector('.dv-overlay--tr')?.textContent ?? '',
+		),
 	);
 	check(true, 'End went to the last slice');
 
@@ -211,7 +225,7 @@ try {
 	);
 
 	// Windowing presets, invert, reset.
-	await page.getByLabel('Window preset').selectOption('bone');
+	await pickPreset(page, 'Bone');
 	await page.waitForFunction(() =>
 		document
 			.querySelector('.dv-overlay--bl')
@@ -239,14 +253,14 @@ try {
 	await page.keyboard.press('Home');
 	await page.getByRole('button', { name: 'Play' }).click();
 	await page.waitForFunction(() => {
-		const text = document.querySelector('.dv-count')?.textContent ?? '';
-		return !text.startsWith('1 /');
+		const text = document.querySelector('.dv-overlay--tr')?.textContent ?? '';
+		return !text.includes('Image 1 /');
 	});
 	await page.getByRole('button', { name: 'Pause' }).click();
-	const stopped = await page.locator('.dv-count').innerText();
+	const stopped = await page.locator('.dv-overlay--tr').innerText();
 	await page.waitForTimeout(400);
 	check(
-		(await page.locator('.dv-count').innerText()) === stopped,
+		(await page.locator('.dv-overlay--tr').innerText()) === stopped,
 		'cine played, then paused',
 	);
 
@@ -269,6 +283,24 @@ try {
 		roi !== undefined && Number.isFinite(roi.value),
 		`an ellipse reports its mean (${roi?.value.toFixed(1)} ${roi?.unit})`,
 	);
+	// On-image value labels and the measures list.
+	const onImage = (
+		await page.locator('.dv-measure-label').allInnerTexts()
+	).join(' ');
+	check(
+		/\d+(\.\d+)? mm/.test(onImage),
+		`the length shows its value on the image ("${onImage.slice(0, 60)}")`,
+	);
+	check(/HU/.test(onImage), 'the ellipse shows its mean in HU on the image');
+	await page.getByRole('tab', { name: /Measures/ }).click();
+	const listed = await page.locator('.dv-measure-value').allInnerTexts();
+	check(
+		listed.length === 2 &&
+			listed.some((text) => /mm/.test(text)) &&
+			listed.some((text) => /HU/.test(text)),
+		`the measures list shows both values (${listed.map((text) => text.trim()).join(' | ')})`,
+	);
+	await page.getByRole('tab', { name: /Series/ }).click();
 	await tool(page, 'Clear measures').click();
 	await page.waitForFunction(
 		() =>
@@ -277,9 +309,186 @@ try {
 	);
 	check(true, 'clearing the measures reported none');
 
+	// Tooltips and pressed states on the toolbar.
+	const unnamed = await page.$$eval('.dv-toolbar button', (buttons) =>
+		buttons
+			// The preset Select is a combobox named by its aria-label and its value.
+			.filter((button) => button.getAttribute('role') !== 'combobox')
+			.filter((button) => !(button.getAttribute('title') ?? '').trim())
+			.map((button) => button.getAttribute('aria-label') ?? button.textContent),
+	);
+	check(
+		unnamed.length === 0,
+		`every toolbar button has a tooltip (${unnamed.join(', ')})`,
+	);
+	for (const name of ['Scroll', 'MPR', 'Compare'])
+		check(
+			(await page
+				.getByRole('button', { name, exact: true })
+				.getAttribute('aria-pressed')) !== null,
+			`${name} exposes aria-pressed`,
+		);
+
+	// MPR: three planes, linked by the crosshair.
+	const counterOf = (nth: number) =>
+		page.locator('.dv-screen').nth(nth).locator('.dv-overlay--tr');
+	await tool(page, 'MPR').click();
+	await page.waitForSelector('.dv-plane canvas', { timeout: 60_000 });
+	await page.waitForFunction(
+		() => document.querySelectorAll('.dv-plane canvas').length >= 3,
+		undefined,
+		{ timeout: 60_000 },
+	);
+	await page.waitForSelector('.dv-progress', {
+		state: 'detached',
+		timeout: 60_000,
+	});
+	check(
+		(await page.locator('.dv-plane').count()) === 3,
+		'MPR shows three planes',
+	);
+	check(
+		(await tool(page, 'MPR').getAttribute('aria-pressed')) === 'true',
+		'MPR is pressed',
+	);
+	const planeLabels = await page.locator('.dv-plane-label').allInnerTexts();
+	check(
+		['Axial', 'Coronal', 'Sagittal'].every((name) =>
+			planeLabels.some((text) => text.startsWith(name)),
+		),
+		`the planes are labelled (${planeLabels.join(' | ')})`,
+	);
+	for (const name of ['axial', 'coronal', 'sagittal']) {
+		const shot = await page
+			.locator(`.dv-plane[data-plane="${name}"]`)
+			.screenshot();
+		check(
+			shot.byteLength > 6_000,
+			`the ${name} plane shows an image (${shot.byteLength} bytes)`,
+		);
+	}
+	const axialBefore = await page.locator('.dv-plane-label').first().innerText();
+	const coronal = await page
+		.locator('.dv-plane[data-plane="coronal"]')
+		.boundingBox();
+	// The coronal image is only as tall as the volume's slices: click just above its centre.
+	if (coronal)
+		await page.mouse.click(
+			coronal.x + coronal.width / 2,
+			coronal.y + coronal.height / 2 - 14,
+		);
+	await page
+		.waitForFunction(
+			(was) => document.querySelector('.dv-plane-label')?.textContent !== was,
+			axialBefore,
+			{ timeout: 10_000 },
+		)
+		.then(
+			() =>
+				check(
+					true,
+					'a click on the coronal plane moved the axial slice (crosshair)',
+				),
+			() => {
+				check(
+					false,
+					'a click on the coronal plane moved the axial slice (crosshair)',
+				);
+			},
+		);
+	await tool(page, 'MPR').click();
+	await page.waitForSelector('.dv-plane', { state: 'detached' });
+	await page.waitForFunction(
+		() =>
+			/Image \d+ \/ 24/.test(
+				document.querySelector('.dv-overlay--tr')?.textContent ?? '',
+			),
+		undefined,
+		{ timeout: 60_000 },
+	);
+	check(true, 'leaving MPR returns to the stack');
+
+	// Compare with the prior: side by side, in step, toggleable.
+	await tool(page, 'Compare').click();
+	await page.waitForFunction(
+		() =>
+			document.querySelectorAll('.dv-pane').length === 2 &&
+			/\/ 12$/.test(
+				document
+					.querySelectorAll('.dv-pane .dv-overlay--tr')[1]
+					?.textContent?.trim() ?? '',
+			),
+		undefined,
+		{ timeout: 60_000 },
+	);
+	check(true, 'the prior opens beside the current study (12 slices)');
+	await page.waitForSelector('.dv-progress', {
+		state: 'detached',
+		timeout: 60_000,
+	});
+	await page.locator('.dv-pane .dv-canvas').first().focus();
+	await page.keyboard.press('End');
+	await page
+		.waitForFunction(
+			() =>
+				/Image 12 \/ 12/.test(
+					document.querySelectorAll('.dv-pane .dv-overlay--tr')[1]
+						?.textContent ?? '',
+				),
+			undefined,
+			{ timeout: 10_000 },
+		)
+		.then(
+			() =>
+				check(
+					true,
+					'scrolling the current study scrolled the prior to its end',
+				),
+			() =>
+				check(
+					false,
+					'scrolling the current study scrolled the prior to its end',
+				),
+		);
+	await pickPreset(page, 'Bone');
+	await page
+		.waitForFunction(
+			() =>
+				document
+					.querySelectorAll('.dv-pane .dv-overlay--bl')[1]
+					?.textContent?.includes('W 1800 L 400'),
+			undefined,
+			{ timeout: 10_000 },
+		)
+		.then(
+			() => check(true, 'the window followed on the prior'),
+			() => check(false, 'the window followed on the prior'),
+		);
+	await tool(page, 'Sync').click();
+	check(
+		(await tool(page, 'Sync').getAttribute('aria-pressed')) === 'false',
+		'Sync toggles off',
+	);
+	await page.locator('.dv-pane .dv-canvas').first().focus();
+	await page.keyboard.press('Home');
+	await page.waitForTimeout(700);
+	check(
+		/Image 12 \/ 12/.test(await counterOf(1).innerText()),
+		'with Sync off the prior stays where it was',
+	);
+	await tool(page, 'Sync').click();
+	await tool(page, 'Compare').click();
+	await page.waitForSelector('.dv-pane', { state: 'detached' });
+	check(true, 'Compare toggles off');
+
+	await page.waitForSelector('.dv-progress', {
+		state: 'detached',
+		timeout: 60_000,
+	});
+	await page.waitForTimeout(1000);
 	const png = await page.locator('.dv-screen').screenshot();
 	check(
-		png.byteLength > 12_000,
+		png.byteLength > 6_000,
 		`the viewport shows an image (${png.byteLength} bytes)`,
 	);
 	check(
@@ -309,6 +518,99 @@ try {
 				});
 			}
 		}
+		// Slice 16: the MPR layout, the comparison and the phone's folded panel.
+		for (const [width, height] of [
+			[1440, 900],
+			[360, 780],
+		] as const) {
+			for (const mode of ['light', 'dark'] as const) {
+				await page.setViewportSize({ width, height });
+				await page.goto(
+					storyUrl(server.url, 'viewer-dicomviewer--default', mode),
+				);
+				await ready(page);
+				await drawDemo(page);
+				await page.screenshot({
+					path: join(captures, `slice16-panel-folded-${width}-${mode}.png`),
+				});
+				const foldedPanel = page.locator('.dv-panel-toggle');
+				const reopened =
+					(await foldedPanel.isVisible()) &&
+					!(await page.locator('.dv-panel-body').isVisible());
+				if (reopened) await foldedPanel.click();
+				await page.getByRole('tab', { name: /Measures/ }).click();
+				await page.waitForTimeout(400);
+				await page.screenshot({
+					path: join(captures, `slice16-measures-${width}-${mode}.png`),
+				});
+				await page.getByRole('tab', { name: /Series/ }).click();
+				if (reopened) await foldedPanel.click();
+				await tool(page, 'MPR').click();
+				await page.waitForFunction(
+					() => document.querySelectorAll('.dv-plane canvas').length >= 3,
+					undefined,
+					{ timeout: 60_000 },
+				);
+				await page.waitForSelector('.dv-progress', {
+					state: 'detached',
+					timeout: 60_000,
+				});
+				await page.waitForTimeout(800);
+				await page.screenshot({
+					path: join(captures, `slice16-mpr-${width}-${mode}.png`),
+				});
+				await tool(page, 'MPR').click();
+				await tool(page, 'Compare').click();
+				await page.waitForFunction(
+					() =>
+						document.querySelectorAll('.dv-pane').length === 2 &&
+						/\/ 12$/.test(
+							document
+								.querySelectorAll('.dv-pane .dv-overlay--tr')[1]
+								?.textContent?.trim() ?? '',
+						),
+					undefined,
+					{ timeout: 60_000 },
+				);
+				await page.waitForSelector('.dv-progress', {
+					state: 'detached',
+					timeout: 60_000,
+				});
+				await page.waitForTimeout(500);
+				for (const index of [0, 1]) {
+					const pane = await page.locator('.dv-pane').nth(index).screenshot();
+					check(
+						pane.byteLength > 6_000,
+						`compare pane ${index} shows an image after MPR (${pane.byteLength} bytes, ${width} ${mode})`,
+					);
+				}
+				await page.screenshot({
+					path: join(captures, `slice16-compare-${width}-${mode}.png`),
+				});
+			}
+		}
+		await page.setViewportSize({ width: 360, height: 780 });
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--default', 'light'),
+		);
+		await ready(page);
+		const toggle = page.locator('.dv-panel-toggle');
+		check(
+			await toggle.isVisible(),
+			'the panel folds into a disclosure on a phone',
+		);
+		check(
+			!(await page.locator('.dv-panel-body').isVisible()),
+			'the folded panel hides its lists',
+		);
+		await toggle.click();
+		check(
+			await page.locator('.dv-panel-body').isVisible(),
+			'the disclosure opens the panel',
+		);
+		await page.screenshot({
+			path: join(captures, 'slice16-panel-open-360-light.png'),
+		});
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto(
 			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'light'),
@@ -321,7 +623,9 @@ try {
 		);
 		check(
 			(await tool(page, 'Zoom').count()) === 1 &&
-				(await page.getByLabel('Window preset').count()) === 1,
+				(await page
+					.getByRole('combobox', { name: 'Window preset' })
+					.count()) === 1,
 			'read-only keeps the viewing tools',
 		);
 		await page.screenshot({

@@ -113,6 +113,20 @@ export interface ViewerMessages {
 	readOnly: string;
 	viewport: string;
 	studies: string;
+	modes: string;
+	mpr: string;
+	compare: string;
+	axial: string;
+	coronal: string;
+	sagittal: string;
+	priorStudy: string;
+	comparing: string;
+	syncView: string;
+	noMeasures: string;
+	deleteMeasure: string;
+	showImage: string;
+	mprUnavailable: string;
+	compareUnavailable: string;
 }
 
 export interface DicomViewerProps {
@@ -127,6 +141,10 @@ export interface DicomViewerProps {
 	onError?: (error: ViewerError) => void;
 	/** Viewing tools only: no measurement, no key image. */
 	readOnly?: boolean;
+	/** MPR planes for a CT or MR series. On unless `readOnly`; a read-only host may turn it on. */
+	mpr?: boolean;
+	/** Side-by-side comparison with a prior study. On unless `readOnly`, like `mpr`. */
+	compare?: boolean;
 	/** Host content above the viewer (patient and exam identity, the report action). */
 	header?: ReactNode;
 	messages?: Partial<ViewerMessages>;

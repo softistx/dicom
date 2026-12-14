@@ -64,6 +64,8 @@ export interface ReadingTools {
 	reset(): void;
 	/** Removes every measurement (a viewer owns the global annotation state while mounted). */
 	clearMeasures(): void;
+	/** Removes one measurement by its id. */
+	removeMeasure(id: string): void;
 }
 
 /** The reading tools of one stack viewport, bound to its tool group. */
@@ -76,8 +78,12 @@ export function createReadingTools(
 	for (const tool of Object.values(CLASSES)) toolGroup.addTool(tool.toolName);
 
 	// Measurements follow the theme's primary colour, with the viewer's own token.
-	const colour = getComputedStyle(element).getPropertyValue('--dv-meas').trim();
+	const computed = getComputedStyle(element);
+	const colour = computed.getPropertyValue('--dv-meas').trim();
 	if (colour) {
+		// The value labels are HTML beside the canvas (see watchAnchors): Cornerstone's own
+		// text boxes set a `style` attribute that a strict CSP refuses.
+		const textBox: Record<string, boolean> = { textBoxVisibility: false };
 		annotation.config.style.setDefaultToolStyles({
 			global: {
 				color: colour,
@@ -86,6 +92,7 @@ export function createReadingTools(
 				lineWidth: '2',
 				lineWidthHighlighted: '2',
 				lineWidthSelected: '2',
+				...textBox,
 			},
 		});
 	}
@@ -162,6 +169,10 @@ export function createReadingTools(
 		},
 		clearMeasures() {
 			annotation.state.removeAllAnnotations();
+			render();
+		},
+		removeMeasure(id) {
+			annotation.state.removeAnnotation(id);
 			render();
 		},
 	};

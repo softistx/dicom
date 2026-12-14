@@ -1,8 +1,12 @@
+import { SelectField } from '@softistx/material/components';
 import { type ReactNode, useEffect, useRef } from 'react';
 import {
 	AngleIcon,
+	CompareIcon,
 	InvertIcon,
 	LengthIcon,
+	LinkIcon,
+	MprIcon,
 	PanIcon,
 	ResetIcon,
 	RoiIcon,
@@ -31,6 +35,19 @@ interface ToolbarProps {
 	onClearMeasures(): void;
 	hasMeasures: boolean;
 	disabled: boolean;
+	/** The layout buttons; a mode the host did not enable is absent. */
+	modes?: {
+		mpr?: ModeButton | undefined;
+		compare?: ModeButton | undefined;
+		sync?: ModeButton | undefined;
+	};
+}
+
+export interface ModeButton {
+	on: boolean;
+	/** Why it cannot be used now (shown as its tooltip), or null. */
+	unavailable: string | null;
+	onToggle(): void;
 }
 
 const PRESET_LABEL: Record<WindowPreset['id'], keyof ViewerMessages> = {
@@ -43,6 +60,28 @@ const PRESET_LABEL: Record<WindowPreset['id'], keyof ViewerMessages> = {
 };
 
 const CUSTOM = 'custom';
+
+function ModeToggle(props: {
+	label: string;
+	icon: ReactNode;
+	mode: ModeButton;
+}) {
+	const { mode } = props;
+	return (
+		<button
+			type="button"
+			className="dv-btn dv-mode"
+			data-roving=""
+			aria-pressed={mode.on}
+			title={mode.unavailable ?? props.label}
+			disabled={mode.unavailable !== null && !mode.on}
+			onClick={mode.onToggle}
+		>
+			{props.icon}
+			{props.label}
+		</button>
+	);
+}
 
 function ToolButton(props: {
 	label: string;
@@ -152,33 +191,59 @@ export function Toolbar(props: ToolbarProps) {
 					/>
 				</fieldset>
 			)}
+			{props.modes?.mpr || props.modes?.compare ? (
+				<fieldset className="dv-group" aria-label={messages.modes}>
+					{props.modes.mpr ? (
+						<ModeToggle
+							label={messages.mpr}
+							icon={<MprIcon />}
+							mode={props.modes.mpr}
+						/>
+					) : null}
+					{props.modes.compare ? (
+						<ModeToggle
+							label={messages.compare}
+							icon={<CompareIcon />}
+							mode={props.modes.compare}
+						/>
+					) : null}
+					{props.modes.sync ? (
+						<ModeToggle
+							label={messages.syncView}
+							icon={<LinkIcon />}
+							mode={props.modes.sync}
+						/>
+					) : null}
+				</fieldset>
+			) : null}
 			<fieldset className="dv-group" aria-label={messages.imageGroup}>
 				{props.presets.length > 0 ? (
-					<select
-						className="dv-select"
-						data-roving=""
+					<SelectField
+						className="dv-preset"
+						size="sm"
 						aria-label={messages.preset}
-						title={messages.preset}
 						disabled={disabled}
 						value={preset ?? CUSTOM}
-						onChange={(event) => {
-							const found = props.presets.find(
-								(item) => item.id === event.currentTarget.value,
-							);
+						options={[
+							...(preset === null
+								? [
+										{
+											value: CUSTOM,
+											label: messages.presetCustom,
+											disabled: true,
+										},
+									]
+								: []),
+							...props.presets.map((item) => ({
+								value: item.id,
+								label: messages[PRESET_LABEL[item.id]],
+							})),
+						]}
+						onValueChange={(value) => {
+							const found = props.presets.find((item) => item.id === value);
 							if (found) props.onPreset(found);
 						}}
-					>
-						{preset === null ? (
-							<option value={CUSTOM} disabled>
-								{messages.presetCustom}
-							</option>
-						) : null}
-						{props.presets.map((item) => (
-							<option key={item.id} value={item.id}>
-								{messages[PRESET_LABEL[item.id]]}
-							</option>
-						))}
-					</select>
+					/>
 				) : null}
 				<ToolButton
 					label={messages.invert}

@@ -15,7 +15,7 @@ What a consuming app gets from `softistx/dicom`, in order. No dates. The plan be
 - `@softistx/dicom` server helpers: a DICOMweb proxy for your BFF route, ticket client, worklist publishing.
 - Import of prior studies from a CD or a zip, with a summary for your identity check before anything is stored.
 - Radiation dose read from RDSR reports and published as `dicom-dose-report` events.
-- `@softistx/dicom-viewer`, a lazy-loaded React viewer on Cornerstone3D themed by `@softistx/material`: stack scroll and cine, windowing presets, zoom and pan, measurements, MPR, comparison with priors, key images and a read-only mode.
+- `@softistx/dicom-viewer`, a lazy-loaded React viewer on Cornerstone3D themed by `@softistx/material`: key images and a read-only mode (its stack scroll, cine, windowing, measurements, MPR and prior comparison have shipped, below).
 
 ## Later
 
@@ -33,3 +33,5 @@ What a consuming app gets from `softistx/dicom`, in order. No dates. The plan be
 ## Shipped
 
 - "Images received" events (`dicom-study-received`) on a Redis queue, with a typed consumer in `@softistx/dicom`.
+- Viewer MPR for CT and MR (axial, coronal and sagittal planes linked by a crosshair, shared windowing) and side-by-side comparison with a prior study, with synchronised scroll and windowing you can switch off.
+- Viewer measurements read on the image and in a compact list; windowing presets in a select; the series and priors panel folds on a phone.

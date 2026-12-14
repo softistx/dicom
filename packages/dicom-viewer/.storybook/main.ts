@@ -1,4 +1,5 @@
 import type { StorybookConfig } from '@storybook/react-vite';
+import tailwindcss from '@tailwindcss/vite';
 
 const config: StorybookConfig = {
 	stories: ['../stories/**/*.stories.tsx'],
@@ -15,6 +16,8 @@ const config: StorybookConfig = {
 	},
 	viteFinal: async (viteConfig) => ({
 		...viteConfig,
+		// @softistx/material's stylesheet is Tailwind 4 source.
+		plugins: [...(viteConfig.plugins ?? []), tailwindcss()],
 		// The decoder workers are modules, as the loader creates them.
 		resolve: {
 			...viteConfig.resolve,

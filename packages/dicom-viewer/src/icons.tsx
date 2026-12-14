@@ -158,3 +158,38 @@ export const TrashIcon = () => (
 		<path d="m7 7 1 12.5h8L17 7" />
 	</Icon>
 );
+
+export const MprIcon = () => (
+	<Icon>
+		<rect x="3.5" y="3.5" width="17" height="17" rx="2" />
+		<path d="M12 3.5v17" />
+		<path d="M12 12h8.5" />
+	</Icon>
+);
+
+export const CompareIcon = () => (
+	<Icon>
+		<rect x="3.5" y="4.5" width="7.5" height="15" rx="1.5" />
+		<rect x="13" y="4.5" width="7.5" height="15" rx="1.5" />
+	</Icon>
+);
+
+export const ChevronIcon = () => (
+	<Icon>
+		<path d="m6 9 6 6 6-6" />
+	</Icon>
+);
+
+export const LinkIcon = () => (
+	<Icon>
+		<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+		<path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1" />
+	</Icon>
+);
+
+export const RulerIcon = () => (
+	<Icon>
+		<path d="m4 16 12-12 4 4L8 20z" />
+		<path d="m8 12 2 2m1-5 2 2" />
+	</Icon>
+);

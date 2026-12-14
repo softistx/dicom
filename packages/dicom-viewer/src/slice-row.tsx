@@ -42,9 +42,6 @@ export function SliceRow(props: SliceRowProps) {
 					props.onScrollTo(Number(event.currentTarget.value))
 				}
 			/>
-			<span className="dv-count" aria-live="off">
-				{count > 0 ? `${index + 1} / ${count}` : ''}
-			</span>
 			{keyImage ? (
 				<button
 					type="button"
