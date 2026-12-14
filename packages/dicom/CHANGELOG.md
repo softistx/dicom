@@ -1,5 +1,11 @@
 # @softistx/dicom
 
+## 1.1.0
+
+### Minor Changes
+
+- [#63](https://github.com/softistx/dicom/pull/63) [`2d11b0b`](https://github.com/softistx/dicom/commit/2d11b0b484113e56f7e5aa3bf1895fbc62c5149f) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Add a typed client for dicom-server's `/v1/imports` staging API: `createDicomClient().imports` with `start`, `get`, `commit` and `abort`, and `importUploadRequest()` to build the streamed archive upload (URL and `ImportTicket` header). The docs name the `dicom:import` scope and the errors a consumer can hit.
+
 ## 1.0.0
 
 ### Major Changes
