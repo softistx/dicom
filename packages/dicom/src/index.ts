@@ -9,6 +9,14 @@ export {
 	isAccessionNumber,
 } from './accession';
 export {
+	consumeDoseReport,
+	DOSE_REPORT_QUEUE,
+	type DoseIrradiationEvent,
+	type DoseReportEvent,
+	type DoseReportQueue,
+	isDoseReportEvent,
+} from './dose';
+export {
 	consumeStudyReceived,
 	isStudyReceivedEvent,
 	STUDY_RECEIVED_QUEUE,

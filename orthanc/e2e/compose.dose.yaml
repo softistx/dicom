@@ -1,0 +1,13 @@
+# Added to ../../compose.yaml and compose.e2e.yaml by dose.e2e.spec.ts. The
+# spec runs dicom-server's events follower in its own process, so Orthanc's REST
+# port and Redis are published on the loopback here (never in the stack itself),
+# and the quiet period is short.
+services:
+  orthanc:
+    environment:
+      ORTHANC__STABLE_AGE: ${STUDY_QUIET_SECONDS:?set by dose.e2e.spec.ts}
+    ports:
+      - '127.0.0.1:${ORTHANC_REST_E2E_PORT:?set by dose.e2e.spec.ts}:8042'
+  redis:
+    ports:
+      - '127.0.0.1:${REDIS_E2E_PORT:?set by dose.e2e.spec.ts}:6379'
