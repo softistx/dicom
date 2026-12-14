@@ -1,3 +1,4 @@
+import { Button } from '@softistx/material/components';
 import { describe } from './errors';
 import { AlertIcon } from './icons';
 import type { ViewerError, ViewerMessages } from './types';
@@ -22,13 +23,7 @@ export function ErrorCard({ error, messages, onRetry }: ErrorCardProps) {
 						{messages.details}: HTTP {error.status}
 					</small>
 				) : null}
-				<button
-					type="button"
-					className="dv-btn dv-btn--filled"
-					onClick={onRetry}
-				>
-					{messages.retry}
-				</button>
+				<Button onClick={onRetry}>{messages.retry}</Button>
 			</div>
 		</div>
 	);

@@ -6,6 +6,7 @@ export const defaultMessages: ViewerMessages = {
 	noPriors: 'No prior study.',
 	scroll: 'Scroll',
 	tools: 'Reading tools',
+	moreTools: 'More tools',
 	windowLevel: 'Window',
 	zoom: 'Zoom',
 	pan: 'Pan',

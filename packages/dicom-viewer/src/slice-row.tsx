@@ -1,3 +1,4 @@
+import { IconButton, Slider } from '@softistx/material/components';
 import { PauseIcon, PlayIcon, StarIcon } from './icons';
 import type { ViewerMessages } from './types';
 
@@ -16,46 +17,46 @@ interface SliceRowProps {
 export function SliceRow(props: SliceRowProps) {
 	const { messages, index, count, keyImage } = props;
 	const last = Math.max(0, count - 1);
+	const at = Math.min(index, last);
+	const label = keyImage?.marked ? messages.keyImageMarked : messages.keyImage;
 	return (
 		<div className="dv-sliderrow">
-			<button
-				type="button"
-				className="dv-btn dv-btn--icon"
-				aria-label={props.playing ? messages.pause : messages.play}
-				title={props.playing ? messages.pause : messages.play}
+			<IconButton
+				variant="tonal"
+				className="dv-tool"
+				tooltip={props.playing ? messages.pause : messages.play}
 				aria-keyshortcuts="Enter"
 				disabled={count < 2}
 				onClick={props.onTogglePlay}
 			>
 				{props.playing ? <PauseIcon /> : <PlayIcon />}
-			</button>
-			<input
+			</IconButton>
+			<Slider
 				className="dv-slider"
-				type="range"
+				aria-label={messages.slice}
 				min={0}
 				max={last}
-				value={Math.min(index, last)}
+				step={1}
+				value={[at]}
 				disabled={count < 2}
-				aria-label={messages.slice}
-				aria-valuetext={`${index + 1} / ${count}`}
-				onChange={(event) =>
-					props.onScrollTo(Number(event.currentTarget.value))
-				}
+				showReadout={false}
+				valueBubble={false}
+				onValueChange={(value) => {
+					const next = value[0];
+					if (next !== undefined) props.onScrollTo(next);
+				}}
 			/>
 			{keyImage ? (
-				<button
-					type="button"
-					className="dv-btn dv-btn--icon"
+				<IconButton
+					variant="tonal"
+					className="dv-tool"
 					aria-pressed={keyImage.marked}
-					aria-label={
-						keyImage.marked ? messages.keyImageMarked : messages.keyImage
-					}
-					title={keyImage.marked ? messages.keyImageMarked : messages.keyImage}
+					tooltip={label}
 					disabled={keyImage.disabled}
 					onClick={keyImage.onMark}
 				>
 					<StarIcon filled={keyImage.marked} />
-				</button>
+				</IconButton>
 			) : null}
 		</div>
 	);

@@ -63,6 +63,17 @@ async function pickPreset(page: Page, label: string): Promise<void> {
 const tool = (page: Page, name: string) =>
 	page.getByRole('button', { name, exact: true });
 
+/** Clicks a tool; on a phone the secondary ones sit behind the "More tools" button. */
+async function press(page: Page, name: string): Promise<void> {
+	if ((await tool(page, name).count()) === 0)
+		await tool(page, 'More tools').click();
+	await tool(page, name).click();
+	await page
+		.getByRole('dialog')
+		.waitFor({ state: 'detached' })
+		.catch(() => {});
+}
+
 const measurements = (page: Page) =>
 	page.evaluate(
 		() =>
@@ -75,9 +86,9 @@ const measurements = (page: Page) =>
 
 /** Draws a length and an ellipse so the captures show measurements. */
 async function drawDemo(page: Page): Promise<void> {
-	await tool(page, 'Length').click();
+	await press(page, 'Length');
 	await drag(page, [0.3, 0.35], [0.62, 0.5]);
-	await tool(page, 'Ellipse').click();
+	await press(page, 'Ellipse');
 	await drag(page, [0.4, 0.58], [0.6, 0.78]);
 	await tool(page, 'Scroll').click();
 	await page
@@ -314,12 +325,19 @@ try {
 		buttons
 			// The preset Select is a combobox named by its aria-label and its value.
 			.filter((button) => button.getAttribute('role') !== 'combobox')
-			.filter((button) => !(button.getAttribute('title') ?? '').trim())
-			.map((button) => button.getAttribute('aria-label') ?? button.textContent),
+			.filter(
+				(button) =>
+					!(
+						button.getAttribute('aria-label') ??
+						button.textContent ??
+						''
+					).trim(),
+			)
+			.map((button) => button.outerHTML.slice(0, 80)),
 	);
 	check(
 		unnamed.length === 0,
-		`every toolbar button has a tooltip (${unnamed.join(', ')})`,
+		`every toolbar button has a name (${unnamed.join(', ')})`,
 	);
 	for (const name of ['Scroll', 'MPR', 'Compare'])
 		check(
@@ -544,8 +562,14 @@ try {
 					path: join(captures, `slice16-measures-${width}-${mode}.png`),
 				});
 				await page.getByRole('tab', { name: /Series/ }).click();
-				if (reopened) await foldedPanel.click();
-				await tool(page, 'MPR').click();
+				if (reopened) {
+					await page
+						.getByRole('dialog')
+						.getByRole('button', { name: 'Close' })
+						.click();
+					await page.getByRole('dialog').waitFor({ state: 'detached' });
+				}
+				await press(page, 'MPR');
 				await page.waitForFunction(
 					() => document.querySelectorAll('.dv-plane canvas').length >= 3,
 					undefined,
@@ -559,8 +583,8 @@ try {
 				await page.screenshot({
 					path: join(captures, `slice16-mpr-${width}-${mode}.png`),
 				});
-				await tool(page, 'MPR').click();
-				await tool(page, 'Compare').click();
+				await press(page, 'MPR');
+				await press(page, 'Compare');
 				await page.waitForFunction(
 					() =>
 						document.querySelectorAll('.dv-pane').length === 2 &&
@@ -605,8 +629,8 @@ try {
 		);
 		await toggle.click();
 		check(
-			await page.locator('.dv-panel-body').isVisible(),
-			'the disclosure opens the panel',
+			await page.getByRole('dialog').isVisible(),
+			'the disclosure opens the panel in a sheet',
 		);
 		await page.screenshot({
 			path: join(captures, 'slice16-panel-open-360-light.png'),

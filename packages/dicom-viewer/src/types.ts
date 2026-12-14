@@ -82,6 +82,7 @@ export interface ViewerMessages {
 	noPriors: string;
 	scroll: string;
 	tools: string;
+	moreTools: string;
 	windowLevel: string;
 	zoom: string;
 	pan: string;

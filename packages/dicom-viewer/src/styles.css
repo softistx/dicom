@@ -3,7 +3,8 @@
  * @softistx/material's tokens, with fallbacks so the viewer reads on its own.
  * The image area stays dark in light and dark mode, as a reading room.
  */
-.dv {
+.dv,
+.dv-sheet {
 	--dv-bg: var(--background, #fbf9ff);
 	--dv-fg: var(--foreground, #1c1b22);
 	--dv-muted-fg: var(--muted-foreground, #5f5c6d);
@@ -22,7 +23,9 @@
 	--dv-meas: var(--dv-measure, #ffd54a);
 	--dv-screen: #0a0a0f;
 	--dv-screen-fg: #e8e6f0;
+}
 
+.dv {
 	container-type: inline-size;
 	container-name: dv;
 	display: flex;
@@ -63,35 +66,9 @@
 
 .dv-tabs {
 	display: flex;
-	border-bottom: 1px solid var(--dv-border);
-}
-
-.dv-tab {
+	flex-direction: column;
 	flex: 1;
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 0.25rem;
-	min-height: 2.75rem;
-	padding: 0 0.25rem;
-	border: 0;
-	border-bottom: 2px solid transparent;
-	background: transparent;
-	color: var(--dv-muted-fg);
-	font: inherit;
-	font-size: 0.8125rem;
-	font-weight: 500;
-	cursor: pointer;
-	white-space: nowrap;
-}
-
-.dv-tab:hover:not([aria-selected="true"]) {
-	background: var(--dv-surface);
-}
-
-.dv-tab[aria-selected="true"] {
-	color: var(--dv-primary-text);
-	border-bottom-color: var(--dv-primary);
+	min-height: 0;
 }
 
 .dv-list {
@@ -114,22 +91,27 @@
 	width: 100%;
 	min-height: 2.75rem;
 	padding: 0.5rem 0.75rem;
-	border: 1px solid transparent;
+	border: 1px solid var(--dv-border);
 	border-radius: calc(var(--dv-radius) - 0.125rem);
-	background: transparent;
+	background: var(--dv-card);
 	color: inherit;
 	font: inherit;
 	text-align: start;
 	cursor: pointer;
+	transition: background-color 120ms;
 }
 
 .dv-item:hover:not([aria-current="true"]) {
 	background: var(--dv-surface);
 }
 
+.dv-item:active:not([aria-current="true"]) {
+	background: var(--dv-surface-high);
+}
+
 .dv-item[aria-current="true"] {
 	background: var(--dv-tint);
-	border-color: color-mix(in oklab, var(--dv-primary) 40%, transparent);
+	border-color: color-mix(in oklab, var(--dv-primary) 45%, transparent);
 }
 
 .dv-item-title {
@@ -160,52 +142,12 @@
 .dv-toolbar {
 	display: flex;
 	align-items: center;
-	gap: 0.5rem;
+	gap: 0.5rem 0.75rem;
 	flex-wrap: wrap;
 	padding: 0.375rem;
 	background: var(--dv-card);
 	border: 1px solid var(--dv-border);
 	border-radius: var(--dv-radius);
-}
-
-.dv-btn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 0.375rem;
-	min-height: 2.75rem;
-	min-width: 2.75rem;
-	padding: 0 0.875rem;
-	border: 0;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
-	color: var(--dv-primary-text);
-	font: inherit;
-	font-weight: 500;
-	white-space: nowrap;
-	cursor: pointer;
-}
-
-.dv-btn:hover {
-	background: color-mix(in oklab, var(--dv-primary) 32%, var(--dv-bg));
-}
-
-.dv-btn--filled {
-	background: var(--dv-primary);
-	color: var(--dv-on-primary);
-}
-
-.dv-btn--filled:hover {
-	background: color-mix(in oklab, var(--dv-primary) 88%, black);
-}
-
-.dv-btn--icon {
-	padding: 0;
-}
-
-.dv-btn[aria-pressed="true"] {
-	background: var(--dv-primary);
-	color: var(--dv-on-primary);
 }
 
 .dv :focus-visible {
@@ -230,30 +172,15 @@
 }
 
 .dv-tool {
-	min-height: 2.25rem;
-	min-width: 2.25rem;
-	font-size: 1.25rem;
+	flex: none;
 }
 
-.dv-tool:disabled,
-.dv-btn:disabled {
-	opacity: 0.45;
-	cursor: not-allowed;
+.dv-secondary {
+	display: contents;
 }
 
-.dv-select {
-	min-height: 2.25rem;
-	max-width: 11rem;
-	padding: 0 0.625rem;
-	border: 1px solid var(--dv-border);
-	border-radius: 999px;
-	background: var(--dv-card);
-	color: var(--dv-fg);
-	font: inherit;
-}
-
-.dv-select:disabled {
-	opacity: 0.45;
+.dv-more {
+	display: none;
 }
 
 .dv-badge {
@@ -442,39 +369,6 @@
 .dv-slider {
 	flex: 1;
 	min-width: 0;
-	min-height: 2.75rem;
-	appearance: none;
-	background: transparent;
-	accent-color: var(--dv-primary);
-}
-
-.dv-slider::-webkit-slider-runnable-track {
-	height: 0.375rem;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-card));
-}
-
-.dv-slider::-moz-range-track {
-	height: 0.375rem;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-card));
-}
-
-.dv-slider::-webkit-slider-thumb {
-	appearance: none;
-	width: 1.25rem;
-	height: 1.25rem;
-	margin-top: -0.4375rem;
-	border-radius: 50%;
-	background: var(--dv-primary);
-}
-
-.dv-slider::-moz-range-thumb {
-	width: 1.25rem;
-	height: 1.25rem;
-	border: 0;
-	border-radius: 50%;
-	background: var(--dv-primary);
 }
 
 .dv-sr {
@@ -517,37 +411,34 @@
 		border-inline-end: 0;
 	}
 
-	.dv-tool,
-	.dv-select {
+	.dv-tool {
 		min-height: 2.75rem;
 		min-width: 2.75rem;
+	}
+
+	/* Measures, modes and the image tools fold into the More sheet. */
+	.dv-secondary {
+		display: none;
+	}
+
+	.dv-more {
+		display: inline-flex;
 	}
 
 	.dv-badge--toolbar {
 		display: none;
 	}
 
-	/* Short of room the download keeps its icon; the label stays its accessible name. */
 	.dv-download {
-		padding: 0;
-		margin-inline-start: 0;
-		background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
-		color: var(--dv-primary-text);
+		margin-inline-start: auto;
+		min-height: 2.75rem;
+		min-width: 2.75rem;
 	}
 
 	.dv-preset,
 	.dv-preset > * {
 		width: 6.25rem;
 		max-width: 6.25rem;
-	}
-
-	.dv-download-label {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
 	}
 
 	.dv-badge--screen {
@@ -590,8 +481,8 @@
 	transition: transform 150ms;
 }
 
-.dv-panel-chevron[data-open="true"] {
-	transform: rotate(180deg);
+.dv-panel-chevron {
+	transform: rotate(-90deg);
 }
 
 .dv-panel-body {
@@ -605,12 +496,6 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-}
-
-.dv-tab svg {
-	width: 1rem;
-	height: 1rem;
-	flex: none;
 }
 
 .dv-tab-count {
@@ -644,29 +529,7 @@
 	color: var(--dv-primary-text);
 }
 
-/* Toolbar: modes and the preset select. */
-.dv-mode {
-	padding: 0 0.75rem;
-	border: 0;
-	border-radius: 999px;
-	background: var(--dv-tint);
-	color: var(--dv-primary-text);
-	font: inherit;
-	font-weight: 500;
-	white-space: nowrap;
-	cursor: pointer;
-}
-
-.dv-mode:disabled {
-	opacity: 0.45;
-	cursor: not-allowed;
-}
-
-.dv-mode svg {
-	width: 1.125rem;
-	height: 1.125rem;
-}
-
+/* Toolbar: the preset select. */
 .dv-preset {
 	min-width: 8.5rem;
 	max-width: 11rem;
@@ -772,12 +635,9 @@
 		max-height: none;
 	}
 
-	.dv-panel:not([data-open="true"]) .dv-panel-body {
+	/* The panel's content opens in a bottom sheet on a phone. */
+	.dv-panel-body {
 		display: none;
-	}
-
-	.dv-panel[data-open="true"] .dv-panel-body {
-		max-height: 12rem;
 	}
 
 	.dv-views {
@@ -794,4 +654,53 @@
 		min-height: 30.5rem;
 		grid-template-rows: repeat(2, minmax(15rem, 1fr));
 	}
+}
+
+/* The bottom sheets (portaled outside .dv): the More tools and the study panel. */
+.dv-sheet {
+	display: flex;
+	flex-direction: column;
+	max-height: min(85dvh, 36rem);
+	color: var(--dv-fg);
+	font: 400 0.875rem / 1.4 var(--font-sans, system-ui, sans-serif);
+}
+
+.dv-sheet-tools {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding: 0.5rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+	overflow-y: auto;
+}
+
+.dv-sheet-tools .dv-group {
+	flex-wrap: wrap;
+	padding: 0;
+	border: 0;
+	gap: 0.5rem;
+}
+
+.dv-sheet-tools .dv-group[aria-label]::before {
+	content: attr(aria-label);
+	flex: 0 0 100%;
+	color: var(--dv-muted-fg);
+	font-size: 0.75rem;
+	font-weight: 500;
+}
+
+.dv-sheet-tools .dv-preset {
+	flex: 1 1 100%;
+	max-width: none;
+}
+
+.dv-sheet-body {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.dv-sheet .dv-tabpanel {
+	max-height: 55dvh;
 }

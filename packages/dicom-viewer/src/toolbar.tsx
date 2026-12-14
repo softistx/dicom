@@ -1,5 +1,14 @@
-import { SelectField } from '@softistx/material/components';
-import { type ReactNode, useEffect, useRef } from 'react';
+import {
+	IconButton,
+	ResponsiveButton,
+	SelectField,
+	Sheet,
+	SheetContent,
+	SheetDescription,
+	SheetHeader,
+	SheetTitle,
+} from '@softistx/material/components';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
 	AngleIcon,
 	CompareIcon,
@@ -7,6 +16,7 @@ import {
 	InvertIcon,
 	LengthIcon,
 	LinkIcon,
+	MoreIcon,
 	MprIcon,
 	PanIcon,
 	ResetIcon,
@@ -68,21 +78,29 @@ function ModeToggle(props: {
 	label: string;
 	icon: ReactNode;
 	mode: ModeButton;
+	/** Called after a toggle (the phone's sheet closes to show the image). */
+	onPicked?: () => void;
 }) {
 	const { mode } = props;
 	return (
-		<button
-			type="button"
-			className="dv-btn dv-mode"
+		<ResponsiveButton
+			variant="tonal"
+			size="sm"
+			collapse="container"
+			collapseBelow="lg"
+			className="dv-mode"
 			data-roving=""
-			aria-pressed={mode.on}
-			title={mode.unavailable ?? props.label}
+			icon={props.icon}
+			selected={mode.on}
+			tooltip={mode.unavailable ?? props.label}
 			disabled={mode.unavailable !== null && !mode.on}
-			onClick={mode.onToggle}
+			onClick={() => {
+				mode.onToggle();
+				props.onPicked?.();
+			}}
 		>
-			{props.icon}
 			{props.label}
-		</button>
+		</ResponsiveButton>
 	);
 }
 
@@ -95,19 +113,19 @@ function ToolButton(props: {
 	onClick(): void;
 }) {
 	return (
-		<button
-			type="button"
-			className="dv-btn dv-btn--icon dv-tool"
+		<IconButton
+			variant={props.pressed ? 'filled' : 'ghost'}
+			morph="round"
+			className="dv-tool"
 			data-roving=""
-			title={props.label}
-			aria-label={props.label}
+			tooltip={props.label}
 			aria-pressed={props.pressed}
 			aria-keyshortcuts={props.shortcut}
 			disabled={props.disabled}
 			onClick={props.onClick}
 		>
 			{props.icon}
-		</button>
+		</IconButton>
 	);
 }
 
@@ -148,13 +166,18 @@ function useRovingFocus() {
 }
 
 function isOff(item: HTMLElement): boolean {
-	return (item as HTMLButtonElement).disabled === true;
+	// Disabled, or not drawn (the secondary groups fold into a sheet on a phone).
+	return (
+		(item as HTMLButtonElement).disabled === true ||
+		item.getClientRects().length === 0
+	);
 }
 
-/** The reading toolbar: navigation, measures and image tools, one tab stop, arrows to move. */
+/** The reading toolbar: navigation up front, the rest inline (wide) or in a sheet (phone). */
 export function Toolbar(props: ToolbarProps) {
 	const { messages, tool, readOnly, disabled } = props;
 	const roving = useRovingFocus();
+	const [more, setMore] = useState(false);
 	const preset = matchPreset(props.window, props.presets);
 	const pick = (id: ReadingTool, label: string, icon: ReactNode) => (
 		<ToolButton
@@ -162,25 +185,15 @@ export function Toolbar(props: ToolbarProps) {
 			icon={icon}
 			pressed={tool === id}
 			disabled={disabled}
-			onClick={() => props.onTool(id)}
+			onClick={() => {
+				props.onTool(id);
+				setMore(false);
+			}}
 		/>
 	);
-	return (
-		<div
-			className="dv-toolbar"
-			role="toolbar"
-			aria-label={messages.tools}
-			aria-orientation="horizontal"
-			ref={roving.ref}
-			onFocus={roving.onFocus}
-			onKeyDown={roving.onKeyDown}
-		>
-			<fieldset className="dv-group" aria-label={messages.navigation}>
-				{pick('scroll', messages.scroll, <ScrollIcon />)}
-				{pick('window', messages.windowLevel, <WindowIcon />)}
-				{pick('zoom', messages.zoom, <ZoomIcon />)}
-				{pick('pan', messages.pan, <PanIcon />)}
-			</fieldset>
+	const hasModes = Boolean(props.modes?.mpr || props.modes?.compare);
+	const secondary = (
+		<>
 			{readOnly ? null : (
 				<fieldset className="dv-group" aria-label={messages.measures}>
 					{pick('length', messages.length, <LengthIcon />)}
@@ -194,13 +207,14 @@ export function Toolbar(props: ToolbarProps) {
 					/>
 				</fieldset>
 			)}
-			{props.modes?.mpr || props.modes?.compare ? (
+			{hasModes && props.modes ? (
 				<fieldset className="dv-group" aria-label={messages.modes}>
 					{props.modes.mpr ? (
 						<ModeToggle
 							label={messages.mpr}
 							icon={<MprIcon />}
 							mode={props.modes.mpr}
+							onPicked={() => setMore(false)}
 						/>
 					) : null}
 					{props.modes.compare ? (
@@ -208,6 +222,7 @@ export function Toolbar(props: ToolbarProps) {
 							label={messages.compare}
 							icon={<CompareIcon />}
 							mode={props.modes.compare}
+							onPicked={() => setMore(false)}
 						/>
 					) : null}
 					{props.modes.sync ? (
@@ -215,6 +230,7 @@ export function Toolbar(props: ToolbarProps) {
 							label={messages.syncView}
 							icon={<LinkIcon />}
 							mode={props.modes.sync}
+							onPicked={() => setMore(false)}
 						/>
 					) : null}
 				</fieldset>
@@ -262,23 +278,65 @@ export function Toolbar(props: ToolbarProps) {
 					onClick={props.onReset}
 				/>
 			</fieldset>
+		</>
+	);
+	return (
+		<div
+			className="dv-toolbar"
+			role="toolbar"
+			aria-label={messages.tools}
+			aria-orientation="horizontal"
+			ref={roving.ref}
+			onFocus={roving.onFocus}
+			onKeyDown={roving.onKeyDown}
+		>
+			<fieldset className="dv-group" aria-label={messages.navigation}>
+				{pick('scroll', messages.scroll, <ScrollIcon />)}
+				{pick('window', messages.windowLevel, <WindowIcon />)}
+				{pick('zoom', messages.zoom, <ZoomIcon />)}
+				{pick('pan', messages.pan, <PanIcon />)}
+			</fieldset>
+			<div className="dv-secondary">{secondary}</div>
+			<IconButton
+				variant="tonal"
+				className="dv-more dv-tool"
+				data-roving=""
+				tooltip={messages.moreTools}
+				aria-haspopup="dialog"
+				aria-expanded={more}
+				onClick={() => setMore(true)}
+			>
+				<MoreIcon />
+			</IconButton>
 			{props.download ? (
-				<button
-					type="button"
-					className="dv-btn dv-btn--filled dv-download"
+				<ResponsiveButton
+					className="dv-download"
 					data-roving=""
-					title={messages.download}
-					aria-busy={props.download.busy}
-					disabled={disabled || props.download.busy}
+					icon={<DownloadIcon />}
+					collapse="container"
+					collapseBelow="lg"
+					tooltip={messages.download}
+					loading={props.download.busy}
+					disabled={disabled}
 					onClick={props.download.onDownload}
 				>
-					<DownloadIcon />
-					<span className="dv-download-label">{messages.download}</span>
-				</button>
+					{messages.download}
+				</ResponsiveButton>
 			) : null}
 			{readOnly ? (
 				<span className="dv-badge dv-badge--toolbar">{messages.readOnly}</span>
 			) : null}
+			<Sheet open={more} onOpenChange={setMore}>
+				<SheetContent side="bottom" className="dv-sheet" withCloseButton>
+					<SheetHeader>
+						<SheetTitle>{messages.moreTools}</SheetTitle>
+						<SheetDescription className="dv-sr">
+							{messages.tools}
+						</SheetDescription>
+					</SheetHeader>
+					<div className="dv-sheet-tools">{secondary}</div>
+				</SheetContent>
+			</Sheet>
 		</div>
 	);
 }

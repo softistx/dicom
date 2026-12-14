@@ -78,7 +78,7 @@ Measurements live in Cornerstone's process-wide annotation state, so they belong
 - **MPR** (CT and MR volumes): the layout switch shows the axial, coronal and sagittal planes of the series. The three planes are linked by a crosshair (click or drag on a plane to move the other two), share the window/level, and scroll with the wheel. The volume loads through the same ticketed DICOMweb root; a progress bar shows while it fills. The `mpr` prop is on unless `readOnly`.
 - **Compare**: pick a prior in the series and priors panel and the viewer shows it beside the current study. Scroll and windowing are synchronised by default; the sync toggle turns them independent. The `compare` prop is on unless `readOnly`.
 - Measurements show their value on the image and in a compact list under the toolbar.
-- On a phone the series and priors panel is folded behind a disclosure.
+- On a phone the series and priors panel opens in a bottom sheet from one bar, and the measures, modes and image tools sit behind a "More tools" sheet, so the image keeps the screen (new `moreTools` message).
 
 Both modes are checked in the Storybook e2e under the strict CSP.
 
