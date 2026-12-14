@@ -55,7 +55,7 @@ describe('createTicket', () => {
 			{ ...input, studyInstanceUids: Array(11).fill('1.2') },
 			{ ...input, studyInstanceUids: ['x'] },
 		])
-			expect(api.createTicket(bad)).rejects.toMatchObject({
+			await expect(api.createTicket(bad)).rejects.toMatchObject({
 				code: 'ticket.request',
 			});
 		expect(
@@ -88,7 +88,7 @@ describe('revokeTicket', () => {
 
 	it('falls back to an http code when the body is not JSON', async () => {
 		const { api } = client(() => new Response('bad gateway', { status: 502 }));
-		expect(api.revokeTicket('t')).rejects.toMatchObject({
+		await expect(api.revokeTicket('t')).rejects.toMatchObject({
 			code: 'http.502',
 			status: 502,
 		});
