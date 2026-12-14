@@ -250,8 +250,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 				seriesInstanceUid: series.seriesInstanceUid,
 				sopInstanceUid: current.sopInstanceUid,
 				frame: current.frame,
-				windowCenter: win?.center ?? 0,
-				windowWidth: win?.width ?? 0,
+				...(win ? { windowCenter: win.center, windowWidth: win.width } : {}),
 				image,
 			});
 		} catch {

@@ -11,7 +11,8 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   DICOM port the modalities send to.
 - Every HTTP endpoint is versioned under `/v1`. Errors are JSON `{ code, message }` with stable codes
   (`ticket.expired`, `ticket.scope`, `study.not-found`, `worklist.conflict`, `import.too-large`,
-  `import.unreadable`, …).
+  `import.unreadable`, …). The codes each endpoint returns are listed per area below and in the guides
+  ([tickets](./tickets.md), [worklist](./worklist.md), [import](./import.md)).
 
 **Authentication**
 
@@ -28,6 +29,9 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   10: a study and its priors), subject: { kind: "staff" | "patient", id }, ttlSeconds? (default 300, max 900) }` →
   `{ ticketId, ticket, expiresAt }`. The ticket is opaque, bound to those studies and that scope, never to a user
   token. `DELETE /v1/tickets/{ticketId}` revokes it (any holder of the `dicom:tickets` scope can revoke any ticket of the instance: one instance per consuming app, see [deploy](./deploy.md)).
+- `POST /v1/tickets` refuses a bad request with `400 ticket.request` (the body or the study list is not valid) or
+  `400 ticket.ttl` (`ttlSeconds` is not an integer from 1 to 900); `@softistx/dicom`'s client checks the same before it
+  sends.
 - The consuming app checks the user's rights and writes its own access log before asking for a ticket; dicom-server
   audits each relayed call (ticket id, subject, study, path, bytes) and serves nothing outside the ticket's studies.
 
@@ -41,7 +45,12 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   metadata, frames (HTJ2K `1.2.840.10008.1.2.4.201` preferred for progressive display, with a fallback), rendered
   (thumbnails and key images), bulkdata. Not served through a ticket: STOW-RS and deletion.
 - `scope: "download"`: `GET /v1/dicomweb/studies/{uid}/archive` streams a zip of the DICOM files (with a DICOMDIR).
-- Statuses: 401 ticket missing or expired (the viewer asks the app for a new one), 403 study outside the ticket, 404.
+- Statuses: `401` with `ticket.missing` (no `Authorization: DicomTicket` header), `ticket.invalid` (unknown or
+  malformed), `ticket.expired` or `ticket.revoked` (the viewer asks the app for a new ticket once); `403 ticket.scope`
+  (a study outside the ticket, or a `view` ticket asking for the archive); `404 study.not-found` or
+  `dicomweb.not-found`; `405 dicomweb.not-served` (STOW-RS, deletion); `406 dicomweb.not-acceptable`;
+  `416 dicomweb.range`; `400 dicomweb.bad-query`, `dicomweb.bad-header` or `dicomweb.rejected`;
+  `502 dicomweb.upstream` and `504 dicomweb.timeout` when Orthanc does not answer correctly.
 
 **Modality Worklist**
 
@@ -79,7 +88,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 - `PUT /v1/imports/{importId}/content` with `Authorization: ImportTicket <uploadTicket>` and the zip as the body, streamed
   (no multipart, no base64). The app's relay forwards the browser's body and adds the header. The server stops reading at
   `maxBytes` (4 GiB by default) and answers `413 import.too-large`; a body that is not a readable archive of DICOM files
-  answers `422 import.unreadable`. A wrong, expired or missing ticket, and an unknown import, all answer the same `401`.
+  answers `422 import.unreadable`. A missing or wrong upload ticket, and an unknown import, answer `401 import.ticket`; an expired one answers `401 import.ticket-expired`.
 - `GET /v1/imports/{importId}` → `{ importId, status: "uploading" | "parsed" | "failed", committed, studies:
   [{ studyInstanceUid, dicomPatient: { id, name, birthDate, sex }, studyDate, modalities, description,
   instanceCount }], errors, skipped }`. `dicomPatient` is what the CD says, for the app's identity check. `errors`
@@ -106,7 +115,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 
 - One component taking the DICOMweb root (the app's relay route), a ticket getter (called again on a 401), the studies
   to show (the current one and priors), and callbacks: `onKeyImage({ studyInstanceUid, seriesInstanceUid,
-  sopInstanceUid, frame, windowCenter, windowWidth, image })` (`image`: a PNG `Blob` of the rendered viewport), the measurements,
+  sopInstanceUid, frame, windowCenter?, windowWidth?, image })` (`image`: a PNG `Blob` of the rendered viewport with its annotations; the window fields are omitted when the viewport had none, never zero; in comparison mode the capture is of the primary pane only), the measurements,
   and `onRequestDownload(studyInstanceUid)`, which the host answers by minting a `download` ticket (the viewer never does).
 - v1 tools: stack scroll and cine, windowing presets (lung, bone, brain…), zoom and pan, length, angle, ROI density,
   MPR for CT and MR, side-by-side priors; a read-only mode (no measurement kept) for patient-facing use.

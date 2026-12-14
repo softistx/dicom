@@ -2,7 +2,7 @@
 
 Server helpers for DICOM imaging in the house stack: study tickets, the worklist helper and the typed "images received" consumer. Part of [softistx/dicom](https://github.com/softistx/dicom).
 
-Status: pre-release, nothing is published yet. See the [plan](../../docs/plan.md).
+Guides: [tickets](https://github.com/softistx/dicom/blob/main/docs/tickets.md), [BFF relay](https://github.com/softistx/dicom/blob/main/docs/bff-relay.md), [worklist](https://github.com/softistx/dicom/blob/main/docs/worklist.md), [events](https://github.com/softistx/dicom/blob/main/docs/events.md), [import](https://github.com/softistx/dicom/blob/main/docs/import.md), [deploy](https://github.com/softistx/dicom/blob/main/docs/deploy.md) and [troubleshooting](https://github.com/softistx/dicom/blob/main/docs/troubleshooting.md). Releases follow semver from 1.0.
 
 ## Tickets
 
@@ -43,7 +43,7 @@ export async function loader({ request }: { request: Request }) {
 }
 ```
 
-The relay forwards `GET` to `dicom-server /v1/dicomweb/*` with `Authorization: DicomTicket`, passes `Accept` and `Range`, never forwards cookies, streams both ways, relays `401`, `403` and `404` unchanged, and rewrites the retrieve links of metadata to your mount prefix. See [docs/bff-relay.md](../../docs/bff-relay.md).
+The relay forwards `GET` to `dicom-server /v1/dicomweb/*` with `Authorization: DicomTicket`, passes `Accept` and `Range`, never forwards cookies, streams both ways, relays `401`, `403` and `404` unchanged, and rewrites the retrieve links of metadata to your mount prefix. See [docs/bff-relay.md](https://github.com/softistx/dicom/blob/main/docs/bff-relay.md).
 
 ## Worklist
 

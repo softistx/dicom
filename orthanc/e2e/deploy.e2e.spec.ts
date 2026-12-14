@@ -117,6 +117,9 @@ beforeAll(async () => {
 	// The throwaway files belong to the test user: let the containers' uids read them.
 	for (const name of readdirSync(secretsDir))
 		chmodSync(join(secretsDir, name), 0o644);
+	// A clean start: Redis remembers the studies it already announced, so a volume left by
+	// a previous run would give no new event. Only this spec's own project (`dicom-deploy-e2e`).
+	await run(compose('down', '-v'), { allowFail: true });
 	await run(compose('up', '-d', '--build'));
 	await waitFor('the stack to be healthy', async () => {
 		const states = await Promise.all(
@@ -127,7 +130,7 @@ beforeAll(async () => {
 }, 900_000);
 
 afterAll(async () => {
-	// Never `-v`: volumes are kept.
+	// Volumes are kept for a look after a failure; the next run drops them.
 	await run(compose('down'), { allowFail: true });
 	rmSync(secretsDir, { recursive: true, force: true });
 }, 120_000);
@@ -174,6 +177,54 @@ describe('deploy kit', () => {
 			1000,
 		);
 	}, 120_000);
+
+	test('transcodes the study to HTJ2K through the /htj2k tmpfs', async () => {
+		// The study is stable after STUDY_QUIET_SECONDS; the event queues the job,
+		// whose encoder subprocess writes the raw frame under /htj2k (read-only root).
+		const metric = async (line: RegExp) => {
+			const out = await inModality('curl -s http://dicom-server:3000/metrics', {
+				allowFail: true,
+			});
+			return Number(line.exec(out.stdout)?.[1] ?? 0);
+		};
+		await waitFor(
+			'an HTJ2K frame to be encoded',
+			async () =>
+				(await metric(/dicom_htj2k_frames_total\{result="encoded"\} (\d+)/)) >=
+				1,
+			40,
+			2000,
+		);
+		expect(
+			await metric(/dicom_htj2k_jobs_total\{outcome="done"\} (\d+)/),
+		).toBeGreaterThanOrEqual(1);
+		expect(
+			await metric(/dicom_htj2k_frames_total\{result="failed"\} (\d+)/),
+		).toBe(0);
+		// Nothing is left behind in the scratch folder.
+		const left = await run(
+			compose('exec', '-T', 'dicom-server', 'sh', '-c', 'ls -A /htj2k | wc -l'),
+		);
+		expect(left.stdout.trim()).toBe('0');
+	}, 120_000);
+
+	test('keeps /tmp small and gives imports their own writable volume', async () => {
+		const mounts = await run(
+			compose('exec', '-T', 'dicom-server', 'cat', '/proc/mounts'),
+		);
+		expect(mounts.stdout).toMatch(/ \/tmp tmpfs .*size=16384k/);
+		const write = await run(
+			compose(
+				'exec',
+				'-T',
+				'dicom-server',
+				'sh',
+				'-c',
+				'touch /import/.probe && rm /import/.probe',
+			),
+		);
+		expect(write.code).toBe(0);
+	});
 
 	test('publishes the DICOM port on the bound address only', async () => {
 		const ports = (

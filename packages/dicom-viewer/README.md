@@ -2,7 +2,7 @@
 
 A React DICOM viewer on Cornerstone3D. Published with restricted access on npm, since it builds on a private package (`@softistx/material`, a required peer `>=3.435.1`: the toolbar, the presets select and the series panel are material components). Part of [softistx/dicom](https://github.com/softistx/dicom).
 
-Status: stack viewport, tools, windowing, cine, measurements, MPR and comparison with priors, key images, read-only mode and the download action. See the [plan](../../docs/plan.md).
+Stack viewport, tools, windowing, cine, measurements, MPR and comparison with priors, key images, read-only mode and the download action. Guides: [viewer](https://github.com/softistx/dicom/blob/main/docs/viewer.md), [tickets](https://github.com/softistx/dicom/blob/main/docs/tickets.md), [BFF relay](https://github.com/softistx/dicom/blob/main/docs/bff-relay.md) and [troubleshooting](https://github.com/softistx/dicom/blob/main/docs/troubleshooting.md).
 
 ## Use
 
@@ -67,7 +67,7 @@ Keyboard (only arrows, paging keys, Enter, Escape and modifier combinations; no 
 />
 ```
 
-- **Key image**: the star under the image (in the slider row) marks the slice on screen. `onKeyImage` receives `{ studyInstanceUid, seriesInstanceUid, sopInstanceUid, frame, windowCenter, windowWidth, image }`: `frame` is 1-based inside the instance, `windowCenter` and `windowWidth` are the window the reader saw, and `image` is an `image/png` `Blob` of the rendered viewport with its measurements and their values drawn in. In an MPR layout the image is the axial plane. Without `onKeyImage` no star is shown.
+- **Key image**: the star under the image (in the slider row) marks the slice on screen. `onKeyImage` receives `{ studyInstanceUid, seriesInstanceUid, sopInstanceUid, frame, windowCenter, windowWidth, image }`: `frame` is 1-based inside the instance, `windowCenter` and `windowWidth` are the window the reader saw (both omitted when the viewport had none, never 0), and `image` is an `image/png` `Blob` of the rendered viewport with its measurements and their values drawn in. In an MPR layout the image is the axial plane; in comparison mode it is the primary (current) pane only, never the prior. Without `onKeyImage` no star is shown.
 - **`readOnly`** keeps the viewing tools (scroll, window/level, presets, zoom, pan, invert, cine, layout) and hides the measures, the star and sending. MPR and comparison stay off unless the host sets `mpr` / `compare`. A "Read-only" badge shows in the toolbar, and over the image on a phone.
 - **Download**: a filled "Download" button ends the toolbar (an icon alone in a narrow viewer) when the host passes `onRequestDownload(studyInstanceUid)`. The host asks its server for a `download` ticket and starts the archive download; the viewer never mints tickets and holds no archive. The button is busy until the promise settles, and a rejection reaches `onError`. It works in read-only mode too, since it changes nothing.
 
@@ -106,4 +106,4 @@ vtk.js (a Cornerstone dependency) extends Node's `events`. In a browser build al
 
 ## Develop
 
-`bun run storybook` shows a synthetic study (generated at run time from a mock DICOMweb server; no patient data). `bun run e2e` runs it under the strict CSP in Chromium, with a ticket that expires.
+`bun run storybook` shows a synthetic study (generated at run time from a mock DICOMweb server; no patient data). `bun run build-storybook` then `bun run e2e` runs it under the strict CSP in Chromium, with a ticket that expires.

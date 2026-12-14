@@ -41,8 +41,9 @@ export interface KeyImage {
 	sopInstanceUid: string;
 	/** 1-based frame number inside the instance. */
 	frame: number;
-	windowCenter: number;
-	windowWidth: number;
+	/** The window the image was seen with; omitted when the viewport had none (never a made-up 0). */
+	windowCenter?: number;
+	windowWidth?: number;
 	/** The rendered viewport, `image/png`. */
 	image: Blob;
 }

@@ -77,14 +77,15 @@ services:
       start_period: 60s
       start_interval: 2s
 
-  # One-shot: makes the worklist volume writable by dicom-server (uid 1000, never
-  # root at run time). Orthanc only reads it.
+  # One-shot: makes the worklist and import volumes writable by dicom-server
+  # (uid 1000, never root at run time). Orthanc only reads the worklists.
   worklists-init:
     image: ${DICOM_SERVER_IMAGE:?pin DICOM_SERVER_IMAGE as ghcr.io/softistx/dicom-server@sha256:<digest>}
     user: '0:0'
-    entrypoint: ['chown', '1000:1000', '/var/lib/orthanc/worklists']
+    entrypoint: ['chown', '1000:1000', '/var/lib/orthanc/worklists', '/import']
     volumes:
       - orthanc-worklists:/var/lib/orthanc/worklists
+      - dicom-import:/import
     restart: 'no'
     network_mode: none
     cap_drop: [ALL]
@@ -130,6 +131,9 @@ services:
       HTJ2K_CONCURRENCY: ${HTJ2K_CONCURRENCY:-1}
       HTJ2K_MEMORY_MB: ${HTJ2K_MEMORY_MB:-768}
       HTJ2K_TMP_DIR: /htj2k
+      # An uploaded CD or zip is spooled to disk (up to IMPORT_MAX_BYTES, 4 GiB):
+      # a volume, never the memory-backed /tmp.
+      IMPORT_TMP_DIR: /import
     secrets:
       - orthanc_rest_password
       - s3_access_key
@@ -139,9 +143,12 @@ services:
       - app
     volumes:
       - orthanc-worklists:/var/lib/orthanc/worklists
+      - dicom-import:/import
     read_only: true
     tmpfs:
-      - /tmp
+      # Nothing of ours writes here (the encoder has /htj2k, imports have /import):
+      # a small cap for the runtime's own scratch files.
+      - /tmp:size=16m,mode=1777
       # Encoder scratch, counted against the memory limit below.
       - /htj2k:size=128m,uid=1000,mode=0700
     cap_drop: [ALL]
@@ -293,4 +300,5 @@ volumes:
   minio-data:
   orthanc-db:
   orthanc-worklists:
+  dicom-import:
   redis-data:
