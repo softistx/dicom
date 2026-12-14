@@ -18,6 +18,7 @@ import {
 	WindowLevelTool,
 	ZoomTool,
 } from '@cornerstonejs/tools';
+import { captureViewport } from './capture';
 import { type Cine, createCine } from './cine';
 import type { DicomJsonInstance, SeriesSummary } from './dicomweb';
 import { initEngine, watchResize } from './engine';
@@ -292,6 +293,14 @@ export async function createMprController(
 			await setVolume();
 		},
 		scrollTo,
+		capture(labels) {
+			axial.render();
+			return captureViewport(
+				axial.getCanvas(),
+				axial.element.querySelector<SVGSVGElement>('svg.svg-layer'),
+				labels,
+			);
+		},
 		scrollBy(delta) {
 			scrollTo(readFrameState().index + delta);
 		},

@@ -5,6 +5,7 @@ import {
 	ToolGroupManager,
 	utilities as toolUtilities,
 } from '@cornerstonejs/tools';
+import { type CaptureLabel, captureViewport } from './capture';
 import { type Cine, createCine } from './cine';
 import type { DicomJsonInstance, LoadedSeries } from './dicomweb';
 import { initEngine, watchResize } from './engine';
@@ -28,6 +29,8 @@ export interface StackController {
 	scrollBy(delta: number): void;
 	/** Loads the current stack again, at the image on screen (after a ticket renewal). */
 	reload(): Promise<void>;
+	/** A PNG of the image on screen, annotations and measurement values included. */
+	capture(labels: readonly CaptureLabel[]): Promise<Blob>;
 	readonly tools: ReadingTools;
 	readonly cine: Cine;
 	readonly index: number;
@@ -130,6 +133,14 @@ export async function createStackController(
 			);
 		},
 		scrollTo,
+		capture(labels) {
+			viewport.render();
+			return captureViewport(
+				viewport.getCanvas(),
+				element.querySelector<SVGSVGElement>('svg.svg-layer'),
+				labels,
+			);
+		},
 		tools,
 		cine,
 		scrollBy(delta) {

@@ -645,6 +645,133 @@ try {
 			path: join(captures, 'slice15-viewer-360-dark-read-only.png'),
 		});
 	}
+
+	// Slice 17: key images returned to the host, the portal's read-only mode and the download.
+	{
+		const KEY_STORY = 'viewer-key-images--host-receives-key-images';
+		const PORTAL_STORY = 'viewer-key-images--portal-read-only';
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto(storyUrl(server.url, KEY_STORY, 'light'));
+		await ready(page);
+		check(
+			(await page.getByRole('button', { name: 'Download' }).count()) === 0,
+			'no download action without onRequestDownload',
+		);
+		await tool(page, 'Length').click();
+		await drag(page, [0.3, 0.35], [0.62, 0.5]);
+		await tool(page, 'Scroll').click();
+		await page.getByRole('button', { name: 'Mark as key image' }).click();
+		await page.waitForSelector('[data-testid="key-image"]', {
+			timeout: 15_000,
+		});
+		const refs = await page.getByTestId('key-image-refs').first().innerText();
+		check(
+			/^frame \d+, W \d+ L -?\d+, image\/png$/.test(refs),
+			`the host received a key image with its frame, window and PNG ("${refs}")`,
+		);
+		const pixels = await page.evaluate(async () => {
+			const img = document.querySelector<HTMLImageElement>(
+				'[data-testid="key-image"]',
+			);
+			if (!img) return null;
+			await img.decode();
+			const canvas = document.createElement('canvas');
+			canvas.width = img.naturalWidth;
+			canvas.height = img.naturalHeight;
+			const context = canvas.getContext('2d');
+			if (!context) return null;
+			context.drawImage(img, 0, 0);
+			const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+			const seen = new Set<number>();
+			for (let at = 0; at < data.length; at += 4 * 97)
+				seen.add((data[at] ?? 0) >> 4);
+			return { width: img.naturalWidth, shades: seen.size };
+		});
+		check(
+			(pixels?.width ?? 0) > 100 && (pixels?.shades ?? 0) > 3,
+			`the key image shows the rendered viewport (${JSON.stringify(pixels)})`,
+		);
+		check(
+			(await page.getByRole('button', { name: 'Key image marked' }).count()) ===
+				1,
+			'the star shows the image as marked',
+		);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto(storyUrl(server.url, PORTAL_STORY, 'light'));
+		await ready(page);
+		check(
+			(await tool(page, 'Length').count()) === 0 &&
+				(await tool(page, 'Angle').count()) === 0 &&
+				(await tool(page, 'Ellipse').count()) === 0 &&
+				(await page.getByRole('button', { name: /key image/i }).count()) === 0,
+			'the portal view hides every editing tool and the key image star',
+		);
+		check(
+			(await tool(page, 'Zoom').count()) === 1 &&
+				(await tool(page, 'Pan').count()) === 1 &&
+				(await tool(page, 'Window').count()) === 1 &&
+				(await tool(page, 'Play').count()) === 1,
+			'the portal view keeps scroll, window, zoom, pan and cine',
+		);
+		await page.getByRole('button', { name: 'Download' }).click();
+		await page.waitForFunction(
+			() =>
+				document.querySelector('[data-testid="download-asked"]')
+					?.textContent === '1.2.826.0.1.3680043.8.498.10001',
+			undefined,
+			{ timeout: 8000 },
+		);
+		check(true, 'the download action asked the host for the study on screen');
+		if (captures) {
+			const badge = page.locator('.dv-badge--screen');
+			for (const [flow, story] of [
+				['key-image', KEY_STORY],
+				['portal', PORTAL_STORY],
+			] as const) {
+				for (const [width, height] of [
+					[1440, 900],
+					[360, 780],
+				] as const) {
+					for (const mode of ['light', 'dark'] as const) {
+						await page.setViewportSize({ width, height });
+						await page.goto(storyUrl(server.url, story, mode));
+						await ready(page);
+						if (flow === 'key-image') {
+							if (width === 1440 && mode === 'light')
+								await page.screenshot({
+									path: join(
+										captures,
+										'slice17-key-image-unmarked-1440-light.png',
+									),
+								});
+							await page
+								.getByRole('button', { name: 'Mark as key image' })
+								.click();
+							await page.waitForSelector('[data-testid="key-image"]', {
+								timeout: 15_000,
+							});
+						} else if (width === 360) {
+							check(
+								await badge.isVisible(),
+								`the read-only badge shows over the image on a phone (${mode})`,
+							);
+							const download = await page
+								.getByRole('button', { name: 'Download' })
+								.boundingBox();
+							check(
+								(download?.height ?? 0) >= 44 && (download?.width ?? 0) >= 44,
+								`the download target is 44 px on a phone (${mode})`,
+							);
+						}
+						await page.screenshot({
+							path: join(captures, `slice17-${flow}-${width}-${mode}.png`),
+							fullPage: true,
+						});
+					}
+				}
+			}
+		}
+	}
 } finally {
 	await browser.close();
 	await server.stop();

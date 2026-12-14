@@ -234,15 +234,45 @@ export default function DicomViewerView(props: DicomViewerProps) {
 	const current = loadedRef.current?.images[frame.index];
 	const keyId = current ? `${current.sopInstanceUid}/${current.frame}` : '';
 
-	function markKeyImage(): void {
-		if (!current || !series) return;
-		setKeyImages((previous) => new Set(previous).add(keyId));
-		onKeyImageRef.current?.({
-			studyInstanceUid: series.studyInstanceUid,
-			seriesInstanceUid: series.seriesInstanceUid,
-			sopInstanceUid: current.sopInstanceUid,
-			frame: current.frame,
-		});
+	const [capturing, setCapturing] = useState(false);
+	async function markKeyImage(): Promise<void> {
+		const controller = controllerRef.current;
+		if (!current || !series || !controller || capturing) return;
+		const win = frame.window;
+		setCapturing(true);
+		try {
+			const image = await controller.capture(
+				labels.map(({ text, x, y }) => ({ text, x, y })),
+			);
+			setKeyImages((previous) => new Set(previous).add(keyId));
+			onKeyImageRef.current?.({
+				studyInstanceUid: series.studyInstanceUid,
+				seriesInstanceUid: series.seriesInstanceUid,
+				sopInstanceUid: current.sopInstanceUid,
+				frame: current.frame,
+				windowCenter: win?.center ?? 0,
+				windowWidth: win?.width ?? 0,
+				image,
+			});
+		} catch {
+			props.onError?.({ code: 'unknown', message: messages.keyImageFailed });
+		} finally {
+			setCapturing(false);
+		}
+	}
+
+	const [downloading, setDownloading] = useState(false);
+	const { onRequestDownload } = props;
+	async function download(): Promise<void> {
+		if (!onRequestDownload || !activeStudy || downloading) return;
+		setDownloading(true);
+		try {
+			await onRequestDownload(activeStudy);
+		} catch {
+			props.onError?.({ code: 'unknown', message: messages.downloadFailed });
+		} finally {
+			setDownloading(false);
+		}
 	}
 
 	function imageOf(measurement: ViewerMeasurement): number | null {
@@ -373,6 +403,11 @@ export default function DicomViewerView(props: DicomViewerProps) {
 						hasMeasures={measures.length > 0}
 						disabled={frame.count === 0}
 						modes={modes}
+						download={
+							onRequestDownload
+								? { busy: downloading, onDownload: () => void download() }
+								: undefined
+						}
 					/>
 
 					<div
@@ -436,12 +471,12 @@ export default function DicomViewerView(props: DicomViewerProps) {
 						playing={frame.playing}
 						onTogglePlay={() => controllerRef.current?.cine.toggle()}
 						keyImage={
-							readOnly
+							readOnly || !props.onKeyImage
 								? undefined
 								: {
 										marked: keyImages.has(keyId),
-										disabled: !current,
-										onMark: markKeyImage,
+										disabled: !current || capturing,
+										onMark: () => void markKeyImage(),
 									}
 						}
 					/>

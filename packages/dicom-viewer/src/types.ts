@@ -30,13 +30,21 @@ export interface ViewerStudy {
 	current?: boolean;
 }
 
-/** The references of the image marked as a key image (contract: `onKeyImage`). */
+/**
+ * What the host receives when the reader marks a key image: the references of the image,
+ * the window it was seen with and a PNG of the viewport as rendered (annotations and
+ * measurement values included), ready to attach to a report.
+ */
 export interface KeyImage {
 	studyInstanceUid: string;
 	seriesInstanceUid: string;
 	sopInstanceUid: string;
 	/** 1-based frame number inside the instance. */
 	frame: number;
+	windowCenter: number;
+	windowWidth: number;
+	/** The rendered viewport, `image/png`. */
+	image: Blob;
 }
 
 /**
@@ -99,6 +107,9 @@ export interface ViewerMessages {
 	slice: string;
 	keyImage: string;
 	keyImageMarked: string;
+	keyImageFailed: string;
+	download: string;
+	downloadFailed: string;
 	loading: string;
 	lowQuality: string;
 	retry: string;
@@ -135,11 +146,21 @@ export interface DicomViewerProps {
 	getTicket: TicketGetter;
 	/** The study to open and its priors. */
 	studies: readonly ViewerStudy[];
+	/** Called when the reader marks a key image. Absent or `readOnly`: no star is shown. */
 	onKeyImage?: (keyImage: KeyImage) => void;
+	/**
+	 * Shows a download action. Called with the study on screen; the host mints a `download`
+	 * ticket (the viewer never does) and starts the archive download itself. A rejection is
+	 * reported through `onError`.
+	 */
+	onRequestDownload?: (studyInstanceUid: string) => void | Promise<void>;
 	/** Called with every measurement kept, again whenever one is drawn, moved or removed. */
 	onMeasurementsChange?: (measurements: readonly ViewerMeasurement[]) => void;
 	onError?: (error: ViewerError) => void;
-	/** Viewing tools only: no measurement, no key image. */
+	/**
+	 * Viewing tools only (scroll, window/level, presets, zoom, pan, invert, cine): no
+	 * measurement, no key image. The download action stays when the host provides one.
+	 */
 	readOnly?: boolean;
 	/** MPR planes for a CT or MR series. On unless `readOnly`; a read-only host may turn it on. */
 	mpr?: boolean;
