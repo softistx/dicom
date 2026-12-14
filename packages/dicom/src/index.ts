@@ -1,5 +1,5 @@
 /** Server helpers for the consuming app. Filled by the slices of docs/plan.md. */
-export * from './tickets';
+
 export {
 	ACCESSION_NUMBER_MAX_LENGTH,
 	type AccessionNumberProblem,
@@ -8,6 +8,7 @@ export {
 	InvalidAccessionNumberError,
 	isAccessionNumber,
 } from './accession';
+export * from './tickets';
 export {
 	cancelWorklistItem,
 	type DicomServerClientOptions,

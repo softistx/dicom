@@ -22,6 +22,8 @@ import {
 	startTestIssuer,
 	type TestIssuer,
 } from '../../apps/dicom-server/src/test-issuer';
+import { memoryStore } from '../../apps/dicom-server/src/tickets/testing';
+import { createTicketService } from '../../apps/dicom-server/src/tickets/tickets';
 import { createWorklistStore } from '../../apps/dicom-server/src/worklist';
 import {
 	cancelWorklistItem,
@@ -166,6 +168,7 @@ afterAll(async () => {
 describe('worklist through dicom-server and Orthanc', () => {
 	function server(scope = 'dicom:worklist') {
 		const app = createApp({
+			tickets: createTicketService({ store: memoryStore() }),
 			verifier: issuer.verifier,
 			metrics: createMetrics(),
 			checks: {},

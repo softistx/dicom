@@ -20,6 +20,8 @@ import { createApp } from './app';
 import { SCOPES } from './auth';
 import { createMetrics } from './metrics';
 import { startTestIssuer, type TestIssuer } from './test-issuer';
+import { memoryStore } from './tickets/testing';
+import { createTicketService } from './tickets/tickets';
 import { createWorklistStore } from './worklist';
 
 let issuer: TestIssuer;
@@ -54,6 +56,7 @@ const item: WorklistItem = {
 
 function build(uidRoot = '2.25') {
 	const app = createApp({
+		tickets: createTicketService({ store: memoryStore() }),
 		verifier: issuer.verifier,
 		metrics: createMetrics(),
 		checks: {},
@@ -284,6 +287,7 @@ describe('the worklist routes', () => {
 	it('returns 503 when the folder cannot be written', async () => {
 		await rm(directory, { recursive: true });
 		const app = createApp({
+			tickets: createTicketService({ store: memoryStore() }),
 			verifier: issuer.verifier,
 			metrics: createMetrics(),
 			checks: {},
