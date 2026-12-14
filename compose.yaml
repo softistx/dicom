@@ -46,6 +46,23 @@ services:
       start_period: 60s
       start_interval: 2s
 
+  # One-shot: makes the worklist volume writable by dicom-server (uid 1000,
+  # never root at run time). Orthanc only reads it.
+  worklists-init:
+    build:
+      context: .
+      dockerfile: apps/dicom-server/Dockerfile
+    user: '0:0'
+    entrypoint: ['chown', '1000:1000', '/var/lib/orthanc/worklists']
+    volumes:
+      - orthanc-worklists:/var/lib/orthanc/worklists
+    restart: 'no'
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64M
+
   # The gateway. Reaches Orthanc (never published), Redis and the object store on
   # the stack's network; only machine tokens of the configured Clavix issuer are
   # accepted. 3000 is published on the loopback for local use only.
@@ -60,6 +77,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      worklists-init:
+        condition: service_completed_successfully
     environment:
       ORTHANC_URL: http://orthanc:8042
       ORTHANC_REST_USER: ${ORTHANC_REST_USER:?set ORTHANC_REST_USER in .env}
@@ -75,6 +94,9 @@ services:
       CLAVIX_AUDIENCE: ${CLAVIX_AUDIENCE:-}
     ports:
       - '127.0.0.1:${DICOM_SERVER_PORT:-3000}:3000'
+    # The worklist entries (.wl files) Orthanc's Worklists plugin serves.
+    volumes:
+      - orthanc-worklists:/var/lib/orthanc/worklists
     security_opt:
       - no-new-privileges:true
     deploy:

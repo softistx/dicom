@@ -1,9 +1,11 @@
 import { alxia, health } from '@softistx/alxia';
 import type { ClavixVerifier } from '@softistx/alxia-clavix';
 import { createLogger } from '@softistx/telemetry';
+import { machineScope, SCOPES } from './auth';
 import type { Metrics } from './metrics';
 import { ticketRoutes } from './tickets/routes';
 import type { TicketService } from './tickets/tickets';
+import { deleteWorklist, putWorklist, type WorklistStore } from './worklist';
 
 /** What a dependency check needs: it throws (or returns false) when the dependency is down. */
 export type Check = () => Promise<unknown> | unknown;
@@ -15,6 +17,7 @@ export interface AppDependencies {
 	/** Readiness checks by name: `orthanc`, `redis`, `s3`. */
 	readonly checks: Readonly<Record<string, Check>>;
 	readonly healthTimeoutMs: number;
+	readonly worklist: WorklistStore;
 	readonly version?: string;
 }
 
@@ -98,6 +101,35 @@ export function createApp(deps: AppDependencies) {
 								error: 'forbidden' as const,
 								reason: 'not_machine' as const,
 							}),
+				)
+				.put(
+					'/worklist/:accessionNumber',
+					{ bodyLimit: 64 * 1024 },
+					machineScope(SCOPES.worklist),
+					async ({ params, request, reply }) => {
+						const body = await request.json().catch(() => undefined);
+						const answer = await putWorklist(
+							deps.worklist,
+							params.accessionNumber,
+							body,
+						);
+						return reply(answer.status, answer.body);
+					},
+				)
+				.delete(
+					'/worklist/:accessionNumber',
+					machineScope(SCOPES.worklist),
+					async ({ params, request, reply }) => {
+						const organizationId =
+							new URL(request.url).searchParams.get('organizationId') ??
+							undefined;
+						const answer = await deleteWorklist(
+							deps.worklist,
+							params.accessionNumber,
+							organizationId,
+						);
+						return reply(answer.status, answer.body);
+					},
 				)
 				.get('/machine/self', ({ user, reply }) =>
 					reply(200, {
