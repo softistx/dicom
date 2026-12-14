@@ -1,8 +1,8 @@
 # @softistx/dicom-viewer
 
-A React DICOM viewer on Cornerstone3D. Published with restricted access on npm, since it builds on a private package (`@softistx/material`, an optional peer used for theme tokens). Part of [softistx/dicom](https://github.com/softistx/dicom).
+A React DICOM viewer on Cornerstone3D. Published with restricted access on npm, since it builds on a private package (`@softistx/material`, a required peer `>=3.435.1`: the toolbar, the presets select and the series panel are material components). Part of [softistx/dicom](https://github.com/softistx/dicom).
 
-Status: foundation (stack viewport, scroll, HTJ2K, ticket renewal). Tools, windowing, cine, measurements, comparison, MPR and key images follow in later slices. See the [plan](../../docs/plan.md).
+Status: stack viewport, tools, windowing, cine, measurements, MPR and comparison with priors. Key images and the read-only polish follow. See the [plan](../../docs/plan.md).
 
 ## Use
 
@@ -26,7 +26,7 @@ import '@softistx/dicom-viewer/styles.css';
 - `dicomWebRoot`: the DICOMweb root, the app's relay route (same origin).
 - `getTicket({ reason, previous })`: returns `{ ticket, expiresAt? }`. `reason` is `initial`, `expiring` or `rejected`. It is called again after a 401, once per rejected ticket (concurrent calls are shared), and its value goes in the `X-Dicom-Ticket` header of every request.
 - `studies`: the current study plus priors.
-- `onKeyImage`, `onMeasurementsChange`, `onError`, `readOnly`, `header`, `messages`, `className`.
+- `onKeyImage`, `onMeasurementsChange`, `onError`, `readOnly`, `mpr`, `compare`, `header`, `messages`, `className`.
 
 ## Reading tools
 
@@ -54,13 +54,22 @@ Keyboard (only arrows, paging keys, Enter, Escape and modifier combinations; no 
 
 Measurements live in Cornerstone's process-wide annotation state, so they belong to the one viewer of the page and are cleared when the series changes or the viewer unmounts.
 
+## MPR and comparison
+
+- **MPR** (CT and MR volumes): the layout switch shows the axial, coronal and sagittal planes of the series. The three planes are linked by a crosshair (click or drag on a plane to move the other two), share the window/level, and scroll with the wheel. The volume loads through the same ticketed DICOMweb root; a progress bar shows while it fills. The `mpr` prop is on unless `readOnly`.
+- **Compare**: pick a prior in the series and priors panel and the viewer shows it beside the current study. Scroll and windowing are synchronised by default; the sync toggle turns them independent. The `compare` prop is on unless `readOnly`.
+- Measurements show their value on the image and in a compact list under the toolbar.
+- On a phone the series and priors panel is folded behind a disclosure.
+
+Both modes are checked in the Storybook e2e under the strict CSP.
+
 ## One viewer per page
 
 Mount one `DicomViewer` per page. Cornerstone3D's engine, its tool state and its image cache are process-wide, and the ticket session of a viewer is registered by its DICOMweb root, so two viewers on one page would share (and purge) one cache. Several studies go through `studies` and the priors list, not several instances.
 
 ## Theme
 
-The viewer reads `@softistx/material` CSS variables with fallbacks (`--primary`, `--surface`, ...), so it follows the host's theme and dark mode. Import `@softistx/dicom-viewer/styles.css` once.
+The viewer reads `@softistx/material` CSS variables with fallbacks (`--primary`, `--surface`, ...), so it follows the host's theme and dark mode. Import `@softistx/dicom-viewer/styles.css` once, after `@softistx/material/styles.css` (material's stylesheet needs Tailwind 4 and its `@source "../node_modules/@softistx/material/"` line in the host's build, or its components render unstyled).
 
 ## Content-Security-Policy
 
@@ -70,7 +79,7 @@ Works under a nonce-based CSP with at most:
 script-src 'self' 'nonce-...' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' data: blob:
 ```
 
-`'self'` is needed for the lazy chunks. The viewer injects no inline style: the Cornerstone fidelity indicator, which would, is turned off.
+`'self'` is needed for the lazy chunks. Material's Select and ScrollArea inject a `<style>` element: wrap the app in material's `NonceProvider` so it carries the nonce (`style-src 'self' 'nonce-...'`). The viewer injects no inline style: the Cornerstone fidelity indicator, which would, is turned off.
 
 ## Bundler note
 

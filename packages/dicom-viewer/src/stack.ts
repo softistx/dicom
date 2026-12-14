@@ -1,41 +1,25 @@
-import {
-	cache,
-	Enums,
-	eventTarget,
-	RenderingEngine,
-	type Types,
-} from '@cornerstonejs/core';
+import { cache, Enums, RenderingEngine, type Types } from '@cornerstonejs/core';
 import { utilities as metadataUtilities } from '@cornerstonejs/metadata';
 import {
 	annotation,
-	Enums as ToolEnums,
 	ToolGroupManager,
 	utilities as toolUtilities,
 } from '@cornerstonejs/tools';
 import { type Cine, createCine } from './cine';
 import type { DicomJsonInstance, LoadedSeries } from './dicomweb';
-import { initEngine } from './engine';
-import { type AnnotationLike, MEASURE_TOOL_NAMES } from './measurements';
+import { initEngine, watchResize } from './engine';
 import { createReadingTools, type ReadingTools } from './reading-tools';
+import {
+	listen,
+	readFrame,
+	type StackCallbacks,
+	watchAnchors,
+	watchAnnotations,
+} from './stack-events';
 
-export interface FrameState {
-	index: number;
-	count: number;
-	/** True while a low resolution image is on screen and the full one is coming. */
-	refining: boolean;
-	window: { width: number; center: number } | null;
-	zoom: number | null;
-	invert: boolean;
-	playing: boolean;
-}
+export type { FrameState, StackCallbacks } from './stack-events';
 
-export interface StackCallbacks {
-	onFrame(state: FrameState): void;
-	/** A frame failed to load; `status` is the HTTP status when it could be told. */
-	onFrameError(error: unknown, imageId: string): void;
-	/** The measurements on screen changed (drawn, moved, removed); every one still kept. */
-	onAnnotations?(annotations: AnnotationLike[]): void;
-}
+let counter = 0;
 
 export interface StackController {
 	/** Shows a series; resolves once the first image was asked for. */
@@ -51,108 +35,18 @@ export interface StackController {
 	destroy(): void;
 }
 
-let counter = 0;
-
-const ANNOTATION_EVENTS = [
-	ToolEnums.Events.ANNOTATION_COMPLETED,
-	ToolEnums.Events.ANNOTATION_MODIFIED,
-	ToolEnums.Events.ANNOTATION_REMOVED,
-] as const;
-
-/** Reports every measurement annotation after the events settle; returns the unwatch function. */
-function watchAnnotations(
-	report: (annotations: AnnotationLike[]) => void,
-): () => void {
-	let timer: ReturnType<typeof setTimeout> | null = null;
-	const flush = (): void => {
-		timer = null;
-		const all = (
-			annotation.state.getAllAnnotations() as AnnotationLike[]
-		).filter((item) =>
-			MEASURE_TOOL_NAMES.includes(item.metadata?.toolName ?? ''),
-		);
-		report(all);
-	};
-	const onEvent = (): void => {
-		if (timer !== null) clearTimeout(timer);
-		timer = setTimeout(flush, 60);
-	};
-	for (const name of ANNOTATION_EVENTS)
-		eventTarget.addEventListener(name, onEvent);
-	return () => {
-		if (timer !== null) clearTimeout(timer);
-		for (const name of ANNOTATION_EVENTS)
-			eventTarget.removeEventListener(name, onEvent);
-	};
-}
-
-function readFrame(
-	viewport: Types.IStackViewport,
-	count: number,
-	refining: boolean,
-	playing: boolean,
-): FrameState {
-	const voi = viewport.getProperties().voiRange;
-	const lower = voi?.lower ?? null;
-	const upper = voi?.upper ?? null;
-	return {
-		index: viewport.getCurrentImageIdIndex(),
-		count,
-		refining,
-		window:
-			lower !== null && upper !== null
-				? {
-						width: Math.round(upper - lower),
-						center: Math.round((upper + lower) / 2),
-					}
-				: null,
-		zoom: viewport.getZoom?.() ?? null,
-		invert: Boolean(viewport.getProperties().invert),
-		playing,
-	};
-}
-
-interface Listening {
-	viewportId: string;
-	knows(imageId: string): boolean;
-	refresh(refining?: boolean): void;
-	failed(error: unknown, imageId: string): void;
-}
-
-/** Wires the viewport's events to the controller; returns the function that removes them. */
-function listen(element: HTMLElement, target: Listening): () => void {
-	const onNewImage = (): void => target.refresh();
-	const onRendered = (event: Event): void => {
-		const detail = (
-			event as CustomEvent<{ viewportId?: string; imageQualityStatus?: number }>
-		).detail;
-		if (detail?.viewportId && detail.viewportId !== target.viewportId) return;
-		const status = detail?.imageQualityStatus;
-		target.refresh(
-			status !== undefined && status < Enums.ImageQualityStatus.FULL_RESOLUTION,
-		);
-	};
-	const onFailed = (event: Event): void => {
-		const detail = (event as CustomEvent<{ imageId?: string; error?: unknown }>)
-			.detail;
-		if (detail?.imageId && !target.knows(detail.imageId)) return;
-		target.failed(detail?.error, detail?.imageId ?? '');
-	};
-	element.addEventListener(Enums.Events.STACK_NEW_IMAGE, onNewImage);
-	element.addEventListener(Enums.Events.IMAGE_RENDERED, onRendered);
-	element.addEventListener(Enums.Events.VOI_MODIFIED, onNewImage);
-	eventTarget.addEventListener(Enums.Events.IMAGE_LOAD_FAILED, onFailed);
-	return () => {
-		element.removeEventListener(Enums.Events.STACK_NEW_IMAGE, onNewImage);
-		element.removeEventListener(Enums.Events.IMAGE_RENDERED, onRendered);
-		element.removeEventListener(Enums.Events.VOI_MODIFIED, onNewImage);
-		eventTarget.removeEventListener(Enums.Events.IMAGE_LOAD_FAILED, onFailed);
-	};
+export interface StackOptions {
+	/**
+	 * The second pane of a comparison: it leaves Cornerstone's image cache and the
+	 * measurements alone, since both belong to the first pane.
+	 */
+	secondary?: boolean;
 }
 
 export async function createStackController(
 	element: HTMLDivElement,
 	callbacks: StackCallbacks,
+	options: StackOptions = {},
 ): Promise<StackController> {
 	await initEngine();
 	counter += 1;
@@ -192,6 +86,10 @@ export async function createStackController(
 			),
 		),
 	);
+	const unresize = watchResize([element], engine);
+	const unanchor = watchAnchors(element, viewport, (anchors) =>
+		callbacks.onAnchors?.(anchors),
+	);
 	const unlisten = listen(element, {
 		viewportId: id,
 		knows: (imageId) => imageIds.includes(imageId),
@@ -223,7 +121,7 @@ export async function createStackController(
 				);
 			}
 			imageIds = series.images.map((image) => image.imageId);
-			cache.purgeCache();
+			if (!options.secondary) cache.purgeCache();
 			await setStack(
 				Math.min(
 					startIndex ?? Math.floor(imageIds.length / 2),
@@ -239,7 +137,7 @@ export async function createStackController(
 		},
 		async reload() {
 			if (imageIds.length === 0) return;
-			cache.purgeCache();
+			if (!options.secondary) cache.purgeCache();
 			await setStack(viewport.getCurrentImageIdIndex());
 		},
 		get index() {
@@ -251,8 +149,10 @@ export async function createStackController(
 		destroy() {
 			cine.stop();
 			unwatch();
+			unanchor();
+			unresize();
 			unlisten();
-			annotation.state.removeAllAnnotations();
+			if (!options.secondary) annotation.state.removeAllAnnotations();
 			toolUtilities.stackPrefetch?.disable(element);
 			ToolGroupManager.destroyToolGroup(`${id}-tools`);
 			engine.destroy();

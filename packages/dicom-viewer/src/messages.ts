@@ -46,6 +46,20 @@ export const defaultMessages: ViewerMessages = {
 	readOnly: 'Read-only',
 	viewport: 'Image',
 	studies: 'Studies',
+	modes: 'Modes',
+	mpr: 'MPR',
+	compare: 'Compare',
+	axial: 'Axial',
+	coronal: 'Coronal',
+	sagittal: 'Sagittal',
+	priorStudy: 'Prior study',
+	comparing: 'Compare with',
+	syncView: 'Sync',
+	noMeasures: 'No measure yet.',
+	deleteMeasure: 'Delete measure',
+	showImage: 'Show image',
+	mprUnavailable: 'MPR needs a CT or MR volume',
+	compareUnavailable: 'No prior study to compare',
 };
 
 export function resolveMessages(

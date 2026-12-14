@@ -63,3 +63,8 @@ export const Default: Story = {
 
 /** Viewing tools only: no key image, no measures. */
 export const ReadOnly: Story = { args: { readOnly: true } };
+
+/** Viewing tools, with the MPR and compare modes a host may switch on. */
+export const ReadOnlyWithModes: Story = {
+	args: { readOnly: true, mpr: true, compare: true },
+};

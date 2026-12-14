@@ -1,4 +1,9 @@
-import { init as initCore, utilities } from '@cornerstonejs/core';
+import {
+	cornerstoneStreamingImageVolumeLoader,
+	init as initCore,
+	utilities,
+	volumeLoader,
+} from '@cornerstonejs/core';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
 import { init as initTools } from '@cornerstonejs/tools';
 import { registerReadingTools } from './reading-tools';
@@ -60,7 +65,33 @@ export function initEngine(): Promise<void> {
 			},
 		});
 		utilities.imageRetrieveMetadataProvider.add('stack', STACK_RETRIEVE);
+		volumeLoader.registerVolumeLoader(
+			'cornerstoneStreamingImageVolume',
+			cornerstoneStreamingImageVolumeLoader as unknown as Parameters<
+				typeof volumeLoader.registerVolumeLoader
+			>[1],
+		);
 		registerReadingTools();
 	})();
 	return initialised;
+}
+
+/**
+ * Resizes the engine's canvases when their elements change size (a layout switch, a
+ * panel folding); without it the old canvas is stretched into the new box.
+ */
+export function watchResize(
+	elements: readonly HTMLElement[],
+	engine: { resize(immediate?: boolean, keepCamera?: boolean): void },
+): () => void {
+	let frame = 0;
+	const observer = new ResizeObserver(() => {
+		cancelAnimationFrame(frame);
+		frame = requestAnimationFrame(() => engine.resize(true, true));
+	});
+	for (const element of elements) observer.observe(element);
+	return () => {
+		cancelAnimationFrame(frame);
+		observer.disconnect();
+	};
 }
