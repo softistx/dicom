@@ -1,6 +1,6 @@
 {
 	"name": "@softistx/dicom",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Server helpers for DICOM imaging in the house stack: tickets, worklist, events",
 	"license": "MIT",
 	"type": "module",
