@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createLogger } from '@softistx/telemetry';
 import { z } from 'zod';
 import { parseArchive } from './archive';
-import { commitImport } from './commit';
+import { commitImport, STALE_COMMIT_MS } from './commit';
 import {
 	type Answer,
 	describe,
@@ -18,6 +18,7 @@ import {
 	messages,
 	refuse,
 } from './context';
+import { DicomError } from './dicom-read';
 import { removeSpool, spool } from './spool';
 import type { ImportRecord } from './store';
 import { ZipError } from './zip';
@@ -136,10 +137,16 @@ export function createImportService(context: ImportContext): ImportService {
 					? error.code
 					: controller.signal.aborted
 						? 'import.aborted'
-						: 'import.unreadable';
+						: error instanceof DicomError
+							? 'import.unreadable'
+							: 'import.unavailable';
 			const unexpected =
 				!(error instanceof ZipError) && !controller.signal.aborted;
-			if (unexpected) log.warn('import upload failed', { importId });
+			if (unexpected)
+				log.warn('import upload failed', {
+					importId,
+					cause: error instanceof Error ? error.name : 'unknown',
+				});
 			await clean(context, importId).catch(() => undefined);
 			await finish(importId, (current) => ({
 				...current,
@@ -151,7 +158,9 @@ export function createImportService(context: ImportContext): ImportService {
 				? refuse(413, code)
 				: code === 'import.aborted'
 					? refuse(409, code)
-					: refuse(422, code);
+					: code === 'import.unavailable'
+						? refuse(503, code)
+						: refuse(422, code);
 		} finally {
 			context.live.delete(importId);
 			await removeSpool(path);
@@ -262,9 +271,20 @@ export function createImportService(context: ImportContext): ImportService {
 			for (const importId of await store.ids()) {
 				const record = await store.get(importId);
 				if (record && record.createdAt > cutoff) continue;
-				await locker.run(importId, async () => {
+				// A committed import answers its result until its own TTL.
+				if (record?.phase === 'committed') continue;
+				const gone = await locker.run(importId, async () => {
+					const current = await store.get(importId);
+					if (current?.phase === 'committed') return false;
+					if (
+						current?.phase === 'committing' &&
+						context.now() - current.phaseAt < STALE_COMMIT_MS
+					)
+						return false;
 					await store.delete(importId);
+					return true;
 				});
+				if (!gone) continue;
 				context.live.get(importId)?.abort();
 				await clean(context, importId);
 				expired += 1;

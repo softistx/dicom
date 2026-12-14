@@ -343,6 +343,22 @@ describe('the import lifecycle', () => {
 		expect(h.store.records.size).toBe(0);
 	});
 
+	it('keeps a committed import past 24 hours so a retry gets the same answer', async () => {
+		const h = setup();
+		const created = await create(h);
+		await upload(h, created, twoStudies());
+		const body = {
+			studyInstanceUids: [STUDY_A],
+			patient: { id: 'NEW-9', issuer: null },
+		};
+		const first = await commit(h, created.importId, body);
+		expect(first.status).toBe(200);
+		h.advance(48 * 3600_000);
+		expect((await h.service.sweep()).expired).toBe(0);
+		const again = await commit(h, created.importId, body);
+		expect(again.status).toBe(200);
+	});
+
 	it('fails an upload with no DICOM in it, and cleans every file', async () => {
 		const h = setup();
 		const created = await create(h);
@@ -603,6 +619,12 @@ describe('hostile archives', () => {
 		)[0];
 		expect(first?.code).toBe('import.patient-mismatch');
 		expect(first?.studyInstanceUid).toBe(STUDY_A);
+		const refused = await commit(h, created.importId, {
+			studyInstanceUids: [STUDY_A],
+			patient: { id: 'NEW-9', issuer: null },
+		});
+		expect(refused.status).toBe(422);
+		expect(h.jobs.size).toBe(0);
 	});
 });
 

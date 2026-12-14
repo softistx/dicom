@@ -23,7 +23,7 @@ const commitRequest = z.object({
 });
 
 /** A `committing` import that has not moved for this long was left by a crash. */
-const STALE_COMMIT_MS = 15 * 60 * 1000;
+export const STALE_COMMIT_MS = 15 * 60 * 1000;
 
 async function readManifest(
 	context: ImportContext,
@@ -44,6 +44,8 @@ async function readManifest(
  * stored are recognised by Orthanc as already stored when the commit is
  * retried, and the event is emitted once whatever the number of tries.
  */
+const POST_TIMEOUT_MS = 10 * 60 * 1000;
+
 export async function commitImport(
 	context: ImportContext,
 	importId: string,
@@ -67,6 +69,14 @@ export async function commitImport(
 		const known = new Set(record.studies.map((one) => one.studyInstanceUid));
 		if (studyInstanceUids.some((uid) => !known.has(uid)))
 			return { answer: refuse(422, 'import.unknown-study') };
+		if (
+			record.errors.some(
+				(one) =>
+					one.code === 'import.patient-mismatch' &&
+					studyInstanceUids.includes(one.studyInstanceUid ?? ''),
+			)
+		)
+			return { answer: refuse(422, 'import.patient-mismatch') };
 		const next: ImportRecord = {
 			...record,
 			phase: 'committing',
@@ -102,11 +112,15 @@ export async function commitImport(
 			const mine = instances.filter(
 				(one) => one.studyInstanceUid === studyInstanceUid,
 			);
+			// An abort that took over a stale commit must stop this one.
+			if ((await context.store.get(importId))?.phase !== 'committing')
+				throw new Error('the import is no longer committing');
 			for (const instance of mine) {
 				const bytes = await context.quarantine.bytes(instance.key);
 				if (!bytes) throw new Error('an instance is missing from quarantine');
 				await context.orthanc.postInstance(
 					rewritePatient(bytes, identity, new Date(context.now())),
+					{ timeoutMs: POST_TIMEOUT_MS },
 				);
 			}
 			const summary = record.studies.find(

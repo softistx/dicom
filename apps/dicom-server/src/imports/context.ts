@@ -36,6 +36,8 @@ export const messages = {
 	'import.aborted': 'The import was aborted.',
 	'import.too-large': 'The archive is larger than the import allows.',
 	'import.unreadable': 'The archive cannot be read as DICOM files.',
+	'import.patient-mismatch':
+		'A study names several patient identifiers and cannot be committed.',
 	'import.unknown-study': 'A requested study is not in this import.',
 	'import.upstream': 'The imaging store did not take the studies.',
 	'import.unavailable': 'The import could not be stored; try again.',

@@ -96,6 +96,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   creation (`IMPORT_RETENTION_SECONDS`), whatever its state.
 - Errors are `{ code, message }`: `import.request`, `import.not-found`, `import.ticket`, `import.ticket-expired`,
   `import.state`, `import.busy`, `import.aborted`, `import.too-large`, `import.unreadable`, `import.unknown-study`,
+  `import.patient-mismatch` (a chosen study names several patient identifiers),
   `import.upstream`, `import.unavailable`.
 - Caps: 4 GiB and 50 000 files per archive, 256 MiB per instance (`IMPORT_MAX_BYTES`, `IMPORT_MAX_FILES`,
   `IMPORT_MAX_INSTANCE_BYTES`). They apply to the unpacked content and are enforced while streaming, so a zip bomb or
