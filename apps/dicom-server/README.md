@@ -11,9 +11,25 @@ The Bun gateway in front of Orthanc (slice 2 of [docs/plan.md](../../docs/plan.m
 | `GET /metrics` | none, internal network | Prometheus text: request counts and durations by route template and status class, `dicom_dependency_up` per dependency |
 | `PUT /v1/worklist/{accessionNumber}` | machine token, scope `dicom:worklist` | publishes or replaces a Modality Worklist entry (idempotent), `{ studyInstanceUid }` |
 | `DELETE /v1/worklist/{accessionNumber}` | machine token, scope `dicom:worklist` | removes it (204, also when already gone); `?organizationId=` is required (400 without it), another organisation's entry is a 409 |
+| `GET /v1/dicomweb/*` | `Authorization: DicomTicket <ticket>` | the DICOMweb gateway, see below |
 | `GET /v1/machine/self` | machine token | who the token stands for: `clientId`, `tenant`, `scopes` |
 
 `/health` and `/metrics` are never published outside the stack. Every `/v1` route needs a Clavix **machine** token (`client_credentials`) of the configured issuer whose `aud` contains `CLAVIX_AUDIENCE`; a person's token is refused (403 `not_machine`). Routes then require their scope (`dicom:tickets`, `dicom:worklist`, `dicom:import`) with `machineScope(SCOPES.…)` from `src/auth.ts`. Sender-constrained (DPoP) tokens are refused until the consuming app asks for them.
+
+## DICOMweb gateway
+
+`/v1/dicomweb/*` is outside the machine guard: each request carries a ticket (`Authorization: DicomTicket <ticketId>.<secret>`, issued by `POST /v1/tickets`) that is checked on every call, with the study the path names. 401 for a missing, unknown, expired or revoked ticket, 403 for a study outside the ticket (or the wrong scope), 404 for a path that is not served or a resource Orthanc does not have, 405 for any method but GET.
+
+| Path (after `/v1/dicomweb`) | Scope | Serves |
+|---|---|---|
+| `GET /studies`, `/series`, `/instances` | `view` | QIDO-RS over the ticket's studies only: one query per study of the ticket, merged, a client `StudyInstanceUID` can only narrow it |
+| `GET /studies/{s}/series`, `…/instances`, `…/series/{x}/instances` | `view` | QIDO-RS inside one study |
+| `…/metadata`, `…/frames/{n,…}`, `…/rendered`, `…/thumbnail`, `…/bulk/{tag}` (study, series or instance level where DICOMweb has them) | `view` | WADO-RS, streamed without buffering |
+| `GET /studies/{s}/archive` | `download` | a zip of the study's DICOM files with a DICOMDIR |
+
+STOW-RS, deletion and a whole-study retrieve are not served. Only `Accept` and `Range` reach Orthanc (validated); the transfer syntax in `Accept` is passed through, and when Orthanc cannot produce it the gateway retries once with `transfer-syntax=*` (HTJ2K transcoding comes later). Paths and query strings are rebuilt from a whitelist, never forwarded as sent; Orthanc's error text never reaches the caller (it is mapped to 400, 404, 406, 416, 502 or 504). Responses are `cache-control: private, no-store`. `BulkDataURI`s inside metadata are not rewritten yet.
+
+Every call is logged once, when the body ends, by `dicom-server.audit`: ticket id, organisation, subject, study, method, path, status, bytes and outcome (`complete`, `aborted`, `error`). Never the ticket secret, the query string, a patient name or image data.
 
 ## Configuration
 
@@ -29,6 +45,8 @@ Read once at start-up; a missing or malformed value stops the process (exit 78) 
 | `CLAVIX_ISSUER`, `CLAVIX_AUDIENCE` | the issuer of accepted machine tokens and this resource's identifier |
 | `WORKLIST_DIR` | the folder Orthanc's Worklists plugin reads, default `/var/lib/orthanc/worklists` (the shared `orthanc-worklists` volume, writable by uid 1000) |
 | `DICOM_UID_ROOT` | UID root of generated study UIDs, at most 40 characters, default `2.25` (UUID-derived, no registered root needed) |
+| `AE_ORGANIZATIONS` | JSON object mapping a modality's AE title to an organisation id, the fallback when no worklist entry matches, default `{}` |
+| `EVENTS_POLL_MS` | how often the change feed is polled, default 2000 |
 | `HEALTH_TIMEOUT_MS` | per-dependency check timeout, default 2000 |
 
 ## Run
@@ -48,3 +66,14 @@ Orthanc's Worklists plugin answers a modality's C-FIND from `.wl` files and has 
 - Publishing the same accession number again replaces the entry and keeps its study UID. `scheduledStart` is the local wall-clock time of the modality's site, taken as written.
 - `worklist.conflict` (409): the accession number belongs to another organisation, or a different `studyInstanceUid` is given for an existing entry.
 - A folder that cannot be written is a 503 `worklist.unavailable`.
+
+## Images received
+
+`src/events/` follows Orthanc's change feed (`/changes`) and publishes one `dicom-study-received` job per study on the Redis queue, once Orthanc reports the study stable (`StableStudy`). The quiet period is Orthanc's `StableAge`, which compose sets from `STUDY_QUIET_SECONDS` (default 60); dicom-server does not wait itself. When more instances arrive later the study is published again with `update: true`.
+
+- The feed position and the last published instance count per study are kept in Redis (`dicom:events:since`, `dicom:events:emitted`), so a restart resumes where it stopped. Delivery is at least once: the job id is deterministic, so a repeat is a no-op, and the position is saved only after the job is queued.
+- `organizationId` comes from the worklist sidecar of the study's accession number, else from `AE_ORGANIZATIONS` by the sending AE title, else it is `null`.
+- Logs carry identifiers and counts only, never patient fields.
+- `createStudyEvents().emit()` is the hook for `source: "import"` (CD / zip import).
+
+Consume the queue with `consumeStudyReceived` from `@softistx/dicom`.

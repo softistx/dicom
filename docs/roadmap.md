@@ -10,7 +10,6 @@ What a consuming app gets from `softistx/dicom`, in order. No dates. The plan be
 ## Next
 
 - A Modality Worklist API, so your devices show the patient and the exam, and accession-number helpers to match the images back to the order.
-- "Images received" events (`dicom:study-received`) on a Redis queue, with a typed consumer in `@softistx/dicom`.
 - `@softistx/dicom` server helpers: a DICOMweb proxy for your BFF route, ticket client, worklist publishing.
 - Faster first images: HTJ2K transcoding for progressive display.
 - Import of prior studies from a CD or a zip, with a summary for your identity check before anything is stored.
@@ -33,4 +32,4 @@ What a consuming app gets from `softistx/dicom`, in order. No dates. The plan be
 
 ## Shipped
 
-Nothing yet.
+- "Images received" events (`dicom-study-received`) on a Redis queue, with a typed consumer in `@softistx/dicom`.
