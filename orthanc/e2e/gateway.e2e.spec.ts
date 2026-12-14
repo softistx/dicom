@@ -22,6 +22,7 @@ import {
 	createTicketService,
 	redisTicketStore,
 } from '../../apps/dicom-server/src/tickets/tickets';
+import { createWorklistStore } from '../../apps/dicom-server/src/worklist';
 
 const root = resolve(import.meta.dir, '../..');
 const project = 'dicom-gw-e2e';
@@ -115,6 +116,8 @@ const app = createApp({
 	tickets,
 	checks: {},
 	healthTimeoutMs: 1000,
+	// The worklist routes are not exercised here.
+	worklist: createWorklistStore({ directory: '/nonexistent', uidRoot: '2.25' }),
 	dicomweb: {
 		orthanc: createOrthancClient({
 			url: orthancUrl,

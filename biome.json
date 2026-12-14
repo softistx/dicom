@@ -18,7 +18,9 @@
 			"!orthanc/healthcheck.py",
 			"!orthanc/check-secrets.sh",
 			"!orthanc/Dockerfile",
-			"!.env.example"
+			"!.env.example",
+			"!docs/prototype",
+			"!**/storybook-static"
 		]
 	},
 	"formatter": {

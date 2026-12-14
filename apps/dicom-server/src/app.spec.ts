@@ -5,6 +5,7 @@ import { acceptedIssuer, machineScope, SCOPES } from './auth';
 import { createMetrics } from './metrics';
 import { memoryStore } from './tickets/testing';
 import { createTicketService } from './tickets/tickets';
+import { createWorklistStore } from './worklist';
 
 // A Clavix issuer on a fake: a local JWKS server and tokens signed with its key.
 const AUDIENCE = 'https://dicom.example';
@@ -89,6 +90,10 @@ function build(checks: Record<string, () => Promise<unknown> | unknown>) {
 		tickets,
 		checks,
 		healthTimeoutMs: 200,
+		worklist: createWorklistStore({
+			directory: '/nonexistent',
+			uidRoot: '2.25',
+		}),
 	});
 	return { app, metrics, tickets };
 }
@@ -445,6 +450,10 @@ describe('/v1/dicomweb', () => {
 			tickets,
 			checks: {},
 			healthTimeoutMs: 200,
+			worklist: createWorklistStore({
+				directory: '/nonexistent',
+				uidRoot: '2.25',
+			}),
 			dicomweb: {
 				orthanc: {
 					stream: async (path) => {
