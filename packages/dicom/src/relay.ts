@@ -9,7 +9,7 @@
  *
  * It is not an open proxy: the destination is the configured `baseUrl` plus
  * `/v1/dicomweb/`, the path after the mount prefix is checked segment by
- * segment (no dot segment, no encoded character), only GET and HEAD pass, and
+ * segment (no dot segment, no encoded character), only GET passes, and
  * only `Accept`, `Range` and the ticket go upstream: never a cookie nor any
  * other header of the browser. Nothing here logs, and no error message holds
  * the ticket.
@@ -105,8 +105,8 @@ export function createDicomRelay(options: DicomRelayOptions): DicomRelay {
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
 	return async (request) => {
-		if (request.method !== 'GET' && request.method !== 'HEAD')
-			return failure(405, 'dicomweb.not-served', { allow: 'GET, HEAD' });
+		if (request.method !== 'GET')
+			return failure(405, 'dicomweb.not-served', { allow: 'GET' });
 
 		const ticket = request.headers.get('x-dicom-ticket');
 		if (ticket === null || ticket === '') return failure(401, 'ticket.missing');
@@ -182,21 +182,23 @@ export function createDicomRelay(options: DicomRelayOptions): DicomRelay {
 
 		const type = upstream.headers.get('content-type') ?? '';
 		if (upstream.status === 200 && upstream.body && /json/i.test(type)) {
-			const text = await readLimited(upstream.body);
 			let json: unknown;
 			try {
+				const text = await readLimited(upstream.body);
 				json = text === undefined ? undefined : JSON.parse(text);
 			} catch {
 				json = undefined;
+			} finally {
+				request.signal.removeEventListener('abort', onAbort);
 			}
-			if (json === undefined) return failure(502, 'dicomweb.upstream');
-			rewriteLinks(json, mount);
+			if (json === undefined || !rewriteLinks(json, mount))
+				return failure(502, 'dicomweb.upstream');
 			const body = JSON.stringify(json);
 			out.set(
 				'content-length',
 				String(new TextEncoder().encode(body).byteLength),
 			);
-			return new Response(request.method === 'HEAD' ? null : body, {
+			return new Response(body, {
 				status: 200,
 				headers: out,
 			});
@@ -229,18 +231,23 @@ async function readLimited(
 
 /** `/v1/dicomweb/...` becomes `<mount>/...`; any other link is dropped. */
 function mounted(link: string, mount: string): string | undefined {
-	return link.startsWith(UPSTREAM_PREFIX)
-		? `${mount}/${link.slice(UPSTREAM_PREFIX.length)}`
-		: undefined;
+	if (!link.startsWith(UPSTREAM_PREFIX)) return undefined;
+	const rest = link.slice(UPSTREAM_PREFIX.length);
+	if (
+		!rest
+			.split('/')
+			.every((part) => SEGMENT.test(part) && part !== '.' && part !== '..')
+	)
+		return undefined;
+	return `${mount}/${rest}`;
 }
 
-function rewriteLinks(value: unknown, mount: string, depth = 0): void {
-	if (depth > MAX_REWRITE_DEPTH || typeof value !== 'object' || value === null)
-		return;
-	if (Array.isArray(value)) {
-		for (const item of value) rewriteLinks(item, mount, depth + 1);
-		return;
-	}
+/** False when the value nests too deep to be walked: the caller refuses it. */
+function rewriteLinks(value: unknown, mount: string, depth = 0): boolean {
+	if (typeof value !== 'object' || value === null) return true;
+	if (depth > MAX_REWRITE_DEPTH) return false;
+	if (Array.isArray(value))
+		return value.every((item) => rewriteLinks(item, mount, depth + 1));
 	const record = value as Record<string, unknown>;
 	if ('BulkDataURI' in record) {
 		const link =
@@ -263,6 +270,8 @@ function rewriteLinks(value: unknown, mount: string, depth = 0): void {
 			else delete element['Value'];
 		}
 	}
-	for (const [key, child] of Object.entries(record))
-		if (key !== '00081190') rewriteLinks(child, mount, depth + 1);
+	return Object.entries(record).every(
+		([key, child]) =>
+			key === '00081190' || rewriteLinks(child, mount, depth + 1),
+	);
 }

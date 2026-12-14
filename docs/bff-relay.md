@@ -35,14 +35,14 @@ The viewer then takes `/api/dicom` as its DICOMweb root and sends the ticket you
 ## What it does
 
 - Reads `X-Dicom-Ticket` and calls `{baseUrl}/v1/dicomweb/{path}` with `Authorization: DicomTicket <ticket>`. A missing ticket is answered `401` (`ticket.missing`) without calling `dicom-server`.
-- Forwards only `Accept` (so the transfer-syntax negotiation, HTJ2K included, is untouched) and `Range`. Never a cookie, `Authorization` or any other header of the browser.
+- Forwards the ticket, `Accept-Encoding: identity`, `Accept` (so the transfer-syntax negotiation, HTJ2K included, is untouched) and `Range`. Never a cookie, `Authorization` or any other header of the browser.
 - Streams the answer, never buffering it (frames, zips). It sends back only the representation headers (`Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges`, `Content-Disposition`, `WWW-Authenticate`), never `Set-Cookie`, and marks the answer `private, no-store`.
-- Passes `dicom-server`'s `401`, `403` and `404` (and its other statuses) unchanged, body included. An unreachable store is `502` (`dicomweb.upstream`), a slow one `504` (`dicomweb.timeout`, `timeoutMs`, default 30 s).
+- Passes `dicom-server`'s `401`, `403` and `404` (and its other statuses) unchanged, body included. A ticket `401` carries `WWW-Authenticate: DicomTicket`: treat it as "ask for a new ticket", not as an expired app session. An unreachable store is `502` (`dicomweb.upstream`), a slow one `504` (`dicomweb.timeout`, `timeoutMs`, default 30 s).
 - **Links**: the gateway rewrites the `BulkDataURI` and `RetrieveURL` of WADO-RS metadata and QIDO-RS results to `/v1/dicomweb/...` (Orthanc's origin never leaves it); the relay rewrites that prefix to `mountPrefix`. The browser only ever sees the app's origin and can follow a `BulkDataURI` through the same route. This is the one place where a JSON answer is held in memory (metadata, at most 32 MiB).
 
 ## What it refuses
 
-It is not an open proxy. The destination is the configured `baseUrl` plus `/v1/dicomweb/`; the path after `mountPrefix` is read segment by segment (letters, digits, `.`, `_`, `,`, `-` only: no dot segment, no encoded slash or backslash, no empty segment); only `GET` and `HEAD` pass (`405` otherwise); a redirect from upstream is never followed. `dicom-server` still checks its own whitelist and the ticket's studies.
+It is not an open proxy. The destination is the configured `baseUrl` plus `/v1/dicomweb/`; the path after `mountPrefix` is read segment by segment (letters, digits, `.`, `_`, `,`, `-` only: no dot segment, no encoded slash or backslash, no empty segment); only `GET` pass (`405` otherwise); a redirect from upstream is never followed. `dicom-server` still checks its own whitelist and the ticket's studies.
 
 The relay never logs and no error holds the ticket. Keep the ticket out of your own access logs too: it travels in a header, never in a URL.
 

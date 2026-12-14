@@ -43,7 +43,7 @@ export async function loader({ request }: { request: Request }) {
 }
 ```
 
-The relay forwards `GET` and `HEAD` to `dicom-server /v1/dicomweb/*` with `Authorization: DicomTicket`, passes `Accept` and `Range`, never forwards cookies, streams both ways, relays `401`, `403` and `404` unchanged, and rewrites the retrieve links of metadata to your mount prefix. See [docs/bff-relay.md](../../docs/bff-relay.md).
+The relay forwards `GET` to `dicom-server /v1/dicomweb/*` with `Authorization: DicomTicket`, passes `Accept` and `Range`, never forwards cookies, streams both ways, relays `401`, `403` and `404` unchanged, and rewrites the retrieve links of metadata to your mount prefix. See [docs/bff-relay.md](../../docs/bff-relay.md).
 
 ## Worklist
 

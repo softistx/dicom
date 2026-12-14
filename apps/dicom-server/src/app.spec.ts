@@ -458,7 +458,10 @@ describe('/v1/dicomweb', () => {
 				orthanc: {
 					stream: async (path) => {
 						seen.push(path);
-						return new Response('[]', { status: 200 });
+						return new Response('[]', {
+							status: 200,
+							headers: { 'content-type': 'application/dicom+json' },
+						});
 					},
 					lookup: async () => [],
 				},

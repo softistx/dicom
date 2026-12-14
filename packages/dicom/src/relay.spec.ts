@@ -288,6 +288,43 @@ describe('createDicomRelay', () => {
 		}
 	});
 
+	test('refuses metadata nested too deep and drops foreign links', async () => {
+		let deep: unknown = { ['BulkDataURI']: '/v1/dicomweb/studies/1/bulk/a' };
+		for (let i = 0; i < 40; i++) deep = { child: [deep] };
+		const hostile = [
+			{ ['BulkDataURI']: 'http://evil.example/x' },
+			{ ['BulkDataURI']: '/v1/dicomweb/../x' },
+		];
+		for (const [doc, status] of [
+			[deep, 502],
+			[hostile, 200],
+		] as const) {
+			const up = Bun.serve({
+				port: 0,
+				fetch: () =>
+					Response.json(doc, {
+						headers: { 'content-type': 'application/dicom+json' },
+					}),
+			});
+			try {
+				const relay = createDicomRelay({
+					baseUrl: `http://127.0.0.1:${up.port}`,
+					mountPrefix: '/r',
+				});
+				const response = await relay(
+					new Request('http://app.test/r/studies/1/metadata', {
+						headers: { 'x-dicom-ticket': 't' },
+					}),
+				);
+				expect(response.status).toBe(status);
+				if (status === 200)
+					expect(await response.text()).not.toContain('BulkDataURI');
+			} finally {
+				up.stop(true);
+			}
+		}
+	});
+
 	test('refuses a bad configuration', () => {
 		expect(() =>
 			createDicomRelay({ baseUrl: 'ftp://x', mountPrefix: '/a' }),

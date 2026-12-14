@@ -59,3 +59,13 @@ describe('rewriteLinks', () => {
 		);
 	});
 });
+
+describe('rewriteLinks depth', () => {
+	it('refuses a value nested deeper than the walk', () => {
+		let deep: unknown = {
+			['BulkDataURI']: 'http://orthanc:8042/dicom-web/studies/1/bulk/a',
+		};
+		for (let i = 0; i < 40; i++) deep = { child: [deep] };
+		expect(rewriteLinks(deep)).toBe(false);
+	});
+});

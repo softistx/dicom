@@ -193,12 +193,16 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 
 				set.headers.set('cache-control', 'private, no-store');
 				set.headers.set('x-content-type-options', 'nosniff');
-				if (
-					carriesLinks(target) &&
-					upstream.status === 200 &&
-					upstream.body &&
-					(upstream.headers.get('content-type') ?? '').includes('json')
-				) {
+				if (carriesLinks(target) && upstream.status === 200) {
+					// Never stream a link-carrying answer that was not rewritten.
+					if (
+						!upstream.body ||
+						!/json/i.test(upstream.headers.get('content-type') ?? '')
+					) {
+						await upstream.body?.cancel().catch(() => undefined);
+						done(502, 0, 'error', auditPath);
+						return fail(502, 'dicomweb.upstream');
+					}
 					// Metadata only (bounded): its retrieve links leave Orthanc's origin.
 					const text = await readLimited(upstream);
 					let json: unknown;
@@ -207,11 +211,10 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 					} catch {
 						json = undefined;
 					}
-					if (json === undefined) {
+					if (json === undefined || !rewriteLinks(json)) {
 						done(502, 0, 'error', auditPath);
 						return fail(502, 'dicomweb.upstream');
 					}
-					rewriteLinks(json);
 					const body = JSON.stringify(json);
 					done(200, Buffer.byteLength(body), 'complete', auditPath);
 					return reply(200, body, {
@@ -417,7 +420,10 @@ async function searchTicketStudies(ctx: SearchContext) {
 		}
 		merged.push(...items);
 	}
-	rewriteLinks(merged);
+	if (!rewriteLinks(merged)) {
+		ctx.done(502, 0);
+		return ctx.fail(502, 'dicomweb.upstream');
+	}
 	const page = merged.slice(
 		query.offset,
 		query.limit === undefined ? undefined : query.offset + query.limit,

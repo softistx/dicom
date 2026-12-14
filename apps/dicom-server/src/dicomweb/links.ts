@@ -29,12 +29,16 @@ export function gatewayLink(link: string): string | undefined {
 	return `${GATEWAY_PREFIX}${rest}`;
 }
 
-/** Rewrites every `BulkDataURI` and `RetrieveURL` of a DICOM JSON value, in place. */
-export function rewriteLinks(value: unknown, depth = 0): void {
-	if (depth > MAX_DEPTH || typeof value !== 'object' || value === null) return;
+/**
+ * Rewrites every `BulkDataURI` and `RetrieveURL` of a DICOM JSON value, in
+ * place. Returns false when the value nests deeper than the walk goes: the
+ * caller refuses it rather than let an unrewritten link out.
+ */
+export function rewriteLinks(value: unknown, depth = 0): boolean {
+	if (typeof value !== 'object' || value === null) return true;
+	if (depth > MAX_DEPTH) return false;
 	if (Array.isArray(value)) {
-		for (const item of value) rewriteLinks(item, depth + 1);
-		return;
+		return value.every((item) => rewriteLinks(item, depth + 1));
 	}
 	const record = value as Record<string, unknown>;
 	if (typeof record['BulkDataURI'] === 'string') {
@@ -56,6 +60,8 @@ export function rewriteLinks(value: unknown, depth = 0): void {
 			else delete element['Value'];
 		}
 	}
-	for (const [key, child] of Object.entries(record))
-		if (key !== RETRIEVE_URL_TAG) rewriteLinks(child, depth + 1);
+	return Object.entries(record).every(
+		([key, child]) =>
+			key === RETRIEVE_URL_TAG || rewriteLinks(child, depth + 1),
+	);
 }
