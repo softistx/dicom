@@ -16,6 +16,9 @@ services:
       ORTHANC_REST_PASSWORD: ${ORTHANC_REST_PASSWORD:?set ORTHANC_REST_PASSWORD in .env}
       ORTHANC_AET: ${ORTHANC_AET:-DICOMHUB}
       ACCEPTED_AE_TITLES: ${ACCEPTED_AE_TITLES:-{\}}
+      # The quiet period: seconds without a new instance before a study is stable
+      # (the "images received" event follows). Orthanc's own setting, by environment.
+      ORTHANC__STABLE_AGE: ${STUDY_QUIET_SECONDS:-60}
       S3_ENDPOINT: http://minio:9000
       S3_REGION: us-east-1
       S3_BUCKET: ${S3_BUCKET:-dicom}
@@ -92,6 +95,8 @@ services:
       # Empty when unset: dicom-server then refuses to start and names the variable.
       CLAVIX_ISSUER: ${CLAVIX_ISSUER:-}
       CLAVIX_AUDIENCE: ${CLAVIX_AUDIENCE:-}
+      # AE title to organisation, for the events of a study with no worklist entry.
+      AE_ORGANIZATIONS: ${AE_ORGANIZATIONS:-{\}}
     ports:
       - '127.0.0.1:${DICOM_SERVER_PORT:-3000}:3000'
     # The worklist entries (.wl files) Orthanc's Worklists plugin serves.

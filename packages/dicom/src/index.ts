@@ -8,6 +8,13 @@ export {
 	InvalidAccessionNumberError,
 	isAccessionNumber,
 } from './accession';
+export {
+	consumeStudyReceived,
+	isStudyReceivedEvent,
+	STUDY_RECEIVED_QUEUE,
+	type StudyReceivedEvent,
+	type StudyReceivedQueue,
+} from './events';
 export * from './tickets';
 export {
 	cancelWorklistItem,

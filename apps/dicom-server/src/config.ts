@@ -41,6 +41,26 @@ const shape = z.object({
 	WORKLIST_DIR: z.string().min(1).default('/var/lib/orthanc/worklists'),
 	/** The instance's DICOM UID root for generated study UIDs; `2.25` needs no registered root. */
 	DICOM_UID_ROOT: z.string().refine(isUidRoot).default(DEFAULT_UID_ROOT),
+	/**
+	 * AE title to organisation, a JSON object (`{"CT1":"org-1"}`): the fallback of
+	 * the "images received" events when no worklist entry matches.
+	 */
+	AE_ORGANIZATIONS: z
+		.string()
+		.default('{}')
+		.transform((value, ctx) => {
+			try {
+				return z.record(z.string(), z.string().min(1)).parse(JSON.parse(value));
+			} catch {
+				ctx.addIssue({
+					code: 'custom',
+					message: 'must be a JSON object of strings',
+				});
+				return z.NEVER;
+			}
+		}),
+	/** Wait between two reads of Orthanc's change feed. */
+	EVENTS_POLL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
 	HEALTH_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(2000),
 });
 
@@ -63,6 +83,8 @@ export interface Config {
 	};
 	readonly clavix: { readonly issuer: string; readonly audience: string };
 	readonly worklist: { readonly directory: string; readonly uidRoot: string };
+	readonly aeOrganizations: Readonly<Record<string, string>>;
+	readonly eventsPollMs: number;
 	readonly healthTimeoutMs: number;
 }
 
@@ -113,6 +135,8 @@ export function loadConfig(source: Source = process.env): Config {
 		},
 		clavix: { issuer: env.CLAVIX_ISSUER, audience: env.CLAVIX_AUDIENCE },
 		worklist: { directory: env.WORKLIST_DIR, uidRoot: env.DICOM_UID_ROOT },
+		aeOrganizations: env.AE_ORGANIZATIONS,
+		eventsPollMs: env.EVENTS_POLL_MS,
 		healthTimeoutMs: env.HEALTH_TIMEOUT_MS,
 	};
 }

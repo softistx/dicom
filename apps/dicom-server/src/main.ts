@@ -10,6 +10,11 @@ import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { acceptedIssuer } from './auth';
 import { ConfigError, loadConfig } from './config';
+import { createFollower } from './events/follower';
+import { createOrganizationResolver } from './events/organization';
+import { bindStudyReceivedQueue } from './events/queue';
+import { redisEventsState } from './events/state';
+import { createStudyEvents } from './events/study-events';
 import { createMetrics } from './metrics';
 import { createOrthancClient } from './orthanc';
 import { createTicketService, redisTicketStore } from './tickets/tickets';
@@ -87,8 +92,25 @@ const app = createApp({
 	},
 });
 
+// "Images received" events: follows Orthanc's change feed from its saved position.
+const studyEvents = createFollower({
+	orthanc,
+	state: redisEventsState(redis),
+	events: createStudyEvents({
+		queue: bindStudyReceivedQueue(redis),
+		state: redisEventsState(redis),
+	}),
+	organizations: createOrganizationResolver({
+		worklistDirectory: config.worklist.directory,
+		aeOrganizations: config.aeOrganizations,
+	}),
+	pollMs: config.eventsPollMs,
+});
+studyEvents.start();
+
 app
 	.onStop(async () => {
+		await studyEvents.stop();
 		redisBackground.stop();
 		redis.close();
 		await telemetry.close();

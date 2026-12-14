@@ -54,7 +54,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 
 **"Images received" event**
 
-- Redis queue `dicom:study-received` (through `@softistx/redis`), delivered at least once, emitted when a study is
+- Redis queue `dicom-study-received` (through `@softistx/redis`, whose queue names cannot hold a colon), delivered at least once, emitted when a study is
   stable (no new instance for a configurable quiet period) and emitted again with `update: true` when instances arrive
   later: `{ eventId, organizationId | null, studyInstanceUid, accessionNumber | null, update, source: "modality" |
   "import", importId | null, dicomPatient: { id, name, birthDate, sex }, modalities, studyDate, description,
@@ -77,7 +77,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   dicomPatient, studyDate, modalities, description, instanceCount }], errors }`.
 - `POST /v1/imports/{importId}/commit` `{ studyInstanceUids, patient: { id, issuer } }` rewrites the patient tags (the
   originals kept in Original Attributes Sequence), moves the studies out of quarantine and emits
-  `dicom:study-received` with `source: "import"`. `DELETE /v1/imports/{importId}` aborts; an uncommitted import is
+  `dicom-study-received` with `source: "import"`. `DELETE /v1/imports/{importId}` aborts; an uncommitted import is
   purged after 24 h.
 
 **Viewer (`@softistx/dicom-viewer`)**
