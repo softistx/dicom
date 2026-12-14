@@ -95,5 +95,19 @@
 			}
 		}
 	},
-	"overrides": []
+	"overrides": [
+		{
+			"includes": [
+				"apps/dicom-server/src/config.ts",
+				"apps/dicom-server/src/*.spec.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"useNamingConvention": "off"
+					}
+				}
+			}
+		}
+	]
 }

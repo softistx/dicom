@@ -91,7 +91,8 @@ async function waitFor(
 }
 
 beforeAll(async () => {
-	await run(compose('up', '-d', '--build'));
+	// Only what this spec exercises (the stack's other services are not started).
+	await run(compose('up', '-d', '--build', 'orthanc', 'modality'));
 	await waitFor('orthanc to be healthy', async () => {
 		const out = await run(
 			[

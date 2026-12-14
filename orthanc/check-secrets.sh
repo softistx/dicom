@@ -14,3 +14,6 @@ fail() { echo "FATAL: $1" >&2; exit 78; }
 [[ -n "${S3_BUCKET:-}" && -n "${S3_ENDPOINT:-}" && -n "${S3_REGION:-}" ]] || fail "S3_BUCKET, S3_ENDPOINT and S3_REGION are required"
 [[ "${ORTHANC_AET:-}" =~ ^[A-Za-z0-9_.-]{1,16}$ ]] || fail "ORTHANC_AET must be 1-16 characters"
 [[ "${ACCEPTED_AE_TITLES:-}" == "{"* ]] || fail "ACCEPTED_AE_TITLES must be a JSON object of the accepted AE titles (DicomModalities) ({} accepts none)"
+# Valid JSON too, or Orthanc dies at startup with a parse error far from here.
+printf '%s' "${ACCEPTED_AE_TITLES}" | python3 -c 'import json, sys; assert isinstance(json.load(sys.stdin), dict)' 2>/dev/null \
+  || fail "ACCEPTED_AE_TITLES is not valid JSON (an object of name: [AET, host, port])"

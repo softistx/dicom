@@ -1,0 +1,109 @@
+import { alxia, health } from '@softistx/alxia';
+import type { ClavixVerifier } from '@softistx/alxia-clavix';
+import { createLogger } from '@softistx/telemetry';
+import type { Metrics } from './metrics';
+
+/** What a dependency check needs: it throws (or returns false) when the dependency is down. */
+export type Check = () => Promise<unknown> | unknown;
+
+export interface AppDependencies {
+	readonly verifier: Pick<ClavixVerifier, 'bearer'>;
+	readonly metrics: Metrics;
+	/** Readiness checks by name: `orthanc`, `redis`, `s3`. */
+	readonly checks: Readonly<Record<string, Check>>;
+	readonly healthTimeoutMs: number;
+	readonly version?: string;
+}
+
+const log = createLogger('dicom-server.http');
+
+/**
+ * The app, built from its dependencies so a spec runs it on fakes with
+ * `app.request()`.
+ *
+ * - `GET /live`: liveness, the process is up (the container's probe).
+ * - `GET /health`: readiness, one entry per dependency (Orthanc, Redis, S3),
+ *   503 when one is down. The consuming app treats imaging as degraded, never
+ *   as its own failure, when this is not 200.
+ * - `GET /metrics`: Prometheus text. Internal network only, never published.
+ * - `/v1/machine/*`: behind a Clavix machine token.
+ */
+export function createApp(deps: AppDependencies) {
+	const { metrics } = deps;
+	const checks = Object.fromEntries(
+		Object.entries(deps.checks).map(([name, check]) => [
+			name,
+			async () => {
+				try {
+					const result = await check();
+					const up = result !== false;
+					metrics.setDependency(name, up);
+					return result;
+				} catch (error) {
+					metrics.setDependency(name, false);
+					throw error;
+				}
+			},
+		]),
+	);
+
+	return alxia()
+		.use(async ({ request, route }, next) => {
+			const started = performance.now();
+			const response = await next();
+			const seconds = (performance.now() - started) / 1000;
+			const template = route ?? 'unmatched';
+			metrics.observeRequest(
+				template,
+				request.method,
+				response.status,
+				seconds,
+			);
+			// Identifiers only: the route template and the status, never a path value or a body.
+			log.info('request', {
+				route: template,
+				method: request.method,
+				status: response.status,
+			});
+			return response;
+		})
+		.plugin(
+			health({
+				path: '/live',
+				readyPath: '/health',
+				checks,
+				timeout: deps.healthTimeoutMs,
+				cache: 1000,
+				// Reachable on the internal network only: it names each dependency.
+				details: true,
+			}),
+		)
+		.get('/metrics', ({ set, reply }) => {
+			set.headers.set('cache-control', 'no-store');
+			return reply(200, metrics.render());
+		})
+		.group('/v1', (v1) =>
+			v1
+				.use(deps.verifier.bearer())
+				// Only a `client_credentials` token: a person's access token (same issuer,
+				// same audience) is refused, since the consuming app's BFF never holds a
+				// machine token and a user never calls these routes.
+				.use(({ user, reply }, next) =>
+					user.kind === 'machine'
+						? next()
+						: reply(403, {
+								error: 'forbidden' as const,
+								reason: 'not_machine' as const,
+							}),
+				)
+				.get('/machine/self', ({ user, reply }) =>
+					reply(200, {
+						clientId: user.clientId,
+						tenant: user.tenant,
+						scopes: user.scopes,
+					}),
+				),
+		);
+}
+
+export type App = ReturnType<typeof createApp>;

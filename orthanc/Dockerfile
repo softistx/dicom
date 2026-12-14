@@ -1,7 +1,7 @@
 # The house Orthanc: the official image, pinned by version AND digest, with
 # configuration only. No binary, plugin or source is added or patched.
 # Bump the tag and the digest together (docker buildx imagetools inspect).
-FROM orthancteam/orthanc:26.11.1@sha256:61dd74068ad95dd5c8b7eb404277e42b6b49bb6d9c6a7e69da95843f1291a9a3
+FROM orthancteam/orthanc:26.11.1@sha256:25738bcd515926ac8d33cacf09729a410a32c0a65d6cb8e61bd86fce81a4cd30
 
 # Plugins: DICOMweb, object storage (S3) and Modality Worklist on; the
 # Explorer UI (on by default in the bundle) off. GDCM stays on (the bundle's
