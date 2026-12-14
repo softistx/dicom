@@ -1,4 +1,37 @@
-import type { RedisClient } from 'bun';
+/** What the Redis state needs of the client (a Bun `RedisClient` fits). */
+export interface EmittedHashClient {
+	get(key: string): Promise<string | null>;
+	set(key: string, value: string): Promise<unknown>;
+	hget(key: string, field: string): Promise<string | null | undefined>;
+	hset(key: string, field: string, value: string): Promise<unknown>;
+	send(command: string, args: string[]): Promise<unknown>;
+}
+
+/** How long a study's last emission is remembered: 90 days. */
+export const DEFAULT_EMITTED_RETENTION_SECONDS = 90 * 24 * 3600;
+
+/**
+ * Writes one field of an "emitted" hash and gives that field its own expiry
+ * (`HEXPIRE`, Redis 7.4 or later), so the hash cannot grow without bound. A
+ * change replayed after the retention would emit again; the events are
+ * idempotent downstream (their id is a hash of the study).
+ */
+export async function setEmittedField(
+	client: Pick<EmittedHashClient, 'hset' | 'send'>,
+	key: string,
+	field: string,
+	value: string,
+	retentionSeconds: number,
+): Promise<void> {
+	await client.hset(key, field, value);
+	await client.send('HEXPIRE', [
+		key,
+		String(retentionSeconds),
+		'FIELDS',
+		'1',
+		field,
+	]);
+}
 
 /**
  * What the events follower must keep across restarts: the change-feed
@@ -16,7 +49,10 @@ export interface EventsState {
 const SINCE_KEY = 'dicom:events:since';
 const EMITTED_KEY = 'dicom:events:emitted';
 
-export function redisEventsState(client: RedisClient): EventsState {
+export function redisEventsState(
+	client: EmittedHashClient,
+	retentionSeconds = DEFAULT_EMITTED_RETENTION_SECONDS,
+): EventsState {
 	return {
 		async getSince() {
 			const value = await client.get(SINCE_KEY);
@@ -33,7 +69,13 @@ export function redisEventsState(client: RedisClient): EventsState {
 			return Number.isInteger(parsed) ? parsed : null;
 		},
 		async setEmitted(studyInstanceUid, instanceCount) {
-			await client.hset(EMITTED_KEY, studyInstanceUid, String(instanceCount));
+			await setEmittedField(
+				client,
+				EMITTED_KEY,
+				studyInstanceUid,
+				String(instanceCount),
+				retentionSeconds,
+			);
 		},
 	};
 }

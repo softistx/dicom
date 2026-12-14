@@ -20,7 +20,7 @@ import { createStudyEvents } from './events/study-events';
 import { createMetrics } from './metrics';
 import { createOrthancClient } from './orthanc';
 import { createTicketService, redisTicketStore } from './tickets/tickets';
-import { createWorklistStore } from './worklist';
+import { createWorklistStore, sweepWorklistTemporaries } from './worklist';
 
 /** The DICOMweb gateway in front of Orthanc (slice 2: its foundation; the routes come with the next slices). */
 
@@ -73,6 +73,10 @@ const verifier = clavix({
 	audience: config.clavix.audience,
 });
 
+// A crash between a worklist write and its rename leaves a `.tmp` file behind.
+const swept = await sweepWorklistTemporaries(config.worklist.directory);
+if (swept > 0) log.info('swept worklist leftovers', { count: swept });
+
 const app = createApp({
 	verifier,
 	metrics: createMetrics(),
@@ -97,15 +101,15 @@ const app = createApp({
 // "Images received" events: follows Orthanc's change feed from its saved position.
 const studyEvents = createFollower({
 	orthanc,
-	state: redisEventsState(redis),
+	state: redisEventsState(redis, config.eventsRetentionSeconds),
 	events: createStudyEvents({
 		queue: bindStudyReceivedQueue(redis),
-		state: redisEventsState(redis),
+		state: redisEventsState(redis, config.eventsRetentionSeconds),
 	}),
 	doseReports: createDoseReports({
 		orthanc,
 		queue: bindDoseReportQueue(redis),
-		state: redisDoseState(redis),
+		state: redisDoseState(redis, config.eventsRetentionSeconds),
 	}),
 	organizations: createOrganizationResolver({
 		worklistDirectory: config.worklist.directory,

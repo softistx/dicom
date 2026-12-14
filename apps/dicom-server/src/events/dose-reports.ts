@@ -4,6 +4,11 @@ import { createLogger } from '@softistx/telemetry';
 import type { DoseReportEvent } from '../../../../packages/dicom/src/dose';
 import { type OrthancClient, OrthancError } from '../orthanc';
 import { type Item, isRdsr, parseRdsr } from './rdsr';
+import {
+	DEFAULT_EMITTED_RETENTION_SECONDS,
+	type EmittedHashClient,
+	setEmittedField,
+} from './state';
 import type { StudyDraft } from './study-events';
 
 /**
@@ -36,16 +41,22 @@ export interface DoseState {
 
 const EMITTED_KEY = 'dicom:events:dose-emitted';
 
-export function redisDoseState(client: {
-	hget(key: string, field: string): Promise<string | null | undefined>;
-	hset(key: string, field: string, value: string): Promise<unknown>;
-}): DoseState {
+export function redisDoseState(
+	client: Pick<EmittedHashClient, 'hget' | 'hset' | 'send'>,
+	retentionSeconds = DEFAULT_EMITTED_RETENTION_SECONDS,
+): DoseState {
 	return {
 		async getEmitted(uid) {
 			return (await client.hget(EMITTED_KEY, uid)) ?? null;
 		},
 		async setEmitted(uid, eventId) {
-			await client.hset(EMITTED_KEY, uid, eventId);
+			await setEmittedField(
+				client,
+				EMITTED_KEY,
+				uid,
+				eventId,
+				retentionSeconds,
+			);
 		},
 	};
 }

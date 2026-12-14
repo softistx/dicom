@@ -1,0 +1,288 @@
+# The imaging stack of a consuming app: Orthanc (our hardened image), the
+# dicom-server gateway, the Redis it needs and a private MinIO bucket. Include
+# it in the app's compose file:
+#
+#   include:
+#     - path: ./dicom/compose.yaml   # a copy of this folder, or a git URL
+#
+# Everything the app must decide comes from the environment (see
+# deploy/.env.example); every credential comes from a secret FILE under
+# DICOM_SECRETS_DIR (see docs/deploy.md), never from the environment.
+#
+# Networks:
+#   backend   internal: true, no route out. Orthanc REST (8042), MinIO, Redis
+#             and dicom-server talk here. Nothing of it is published.
+#   modality  Orthanc only. The DICOM port (4242) is published on DICOM_BIND,
+#             the address of the tunnel interface the modalities reach (never
+#             0.0.0.0, never a public address).
+#   app       dicom-server only (port 3000). The consuming app's API or BFF
+#             joins it (`networks: [dicom-app]` -> name below) to call
+#             http://dicom-server:3000. Nothing else is on it.
+#
+# Images are pinned by digest by the consumer, e.g.
+#   DICOM_ORTHANC_IMAGE=ghcr.io/softistx/dicom-orthanc@sha256:<digest>
+#   DICOM_SERVER_IMAGE=ghcr.io/softistx/dicom-server@sha256:<digest>
+# (the digests are printed by the release workflow). deploy/compose.local.yaml
+# builds both from a checkout instead.
+name: dicom
+
+services:
+  orthanc:
+    image: ${DICOM_ORTHANC_IMAGE:?pin DICOM_ORTHANC_IMAGE as ghcr.io/softistx/dicom-orthanc@sha256:<digest>}
+    restart: unless-stopped
+    depends_on:
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      ORTHANC_REST_USER: ${ORTHANC_REST_USER:-dicom-server}
+      ORTHANC_REST_PASSWORD_FILE: /run/secrets/orthanc_rest_password
+      ORTHANC_AET: ${ORTHANC_AET:-DICOMHUB}
+      # The AE allow-list (name: [AET, host IP, port]); {} accepts none.
+      ACCEPTED_AE_TITLES: ${ACCEPTED_AE_TITLES:-{\}}
+      # Seconds without a new instance before a study is stable (and its event follows).
+      ORTHANC__STABLE_AGE: ${STUDY_QUIET_SECONDS:-60}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-dicom}
+      S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+    secrets:
+      - orthanc_rest_password
+      - s3_access_key
+      - s3_secret_key
+    networks:
+      - backend
+      - modality
+    # The DICOM port only, on the modality-side interface. 8042 is never published.
+    ports:
+      - '${DICOM_BIND:?set DICOM_BIND to the tunnel interface address the modalities reach}:${DICOM_PORT:-4242}:4242'
+    volumes:
+      - orthanc-db:/var/lib/orthanc/db
+      - orthanc-worklists:/var/lib/orthanc/worklists
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 1G
+    # The bundle has python3, neither curl nor wget: GET /system with the REST account.
+    healthcheck:
+      test: ['CMD', 'python3', '/usr/local/bin/healthcheck.py']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # One-shot: makes the worklist volume writable by dicom-server (uid 1000, never
+  # root at run time). Orthanc only reads it.
+  worklists-init:
+    image: ${DICOM_SERVER_IMAGE:?pin DICOM_SERVER_IMAGE as ghcr.io/softistx/dicom-server@sha256:<digest>}
+    user: '0:0'
+    entrypoint: ['chown', '1000:1000', '/var/lib/orthanc/worklists']
+    volumes:
+      - orthanc-worklists:/var/lib/orthanc/worklists
+    restart: 'no'
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 32M
+
+  dicom-server:
+    image: ${DICOM_SERVER_IMAGE:?pin DICOM_SERVER_IMAGE as ghcr.io/softistx/dicom-server@sha256:<digest>}
+    restart: unless-stopped
+    depends_on:
+      orthanc:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      worklists-init:
+        condition: service_completed_successfully
+    environment:
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_REST_USER: ${ORTHANC_REST_USER:-dicom-server}
+      ORTHANC_REST_PASSWORD_FILE: /run/secrets/orthanc_rest_password
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-dicom}
+      S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+      CLAVIX_ISSUER: ${CLAVIX_ISSUER:?set CLAVIX_ISSUER to the Clavix tenant issuer URL}
+      CLAVIX_AUDIENCE: ${CLAVIX_AUDIENCE:?set CLAVIX_AUDIENCE to the dicom-server resource identifier}
+      # AE title to organisation, for a study with no worklist entry.
+      AE_ORGANIZATIONS: ${AE_ORGANIZATIONS:-{\}}
+      EVENTS_RETENTION_DAYS: ${EVENTS_RETENTION_DAYS:-90}
+    secrets:
+      - orthanc_rest_password
+      - s3_access_key
+      - s3_secret_key
+    networks:
+      - backend
+      - app
+    volumes:
+      - orthanc-worklists:/var/lib/orthanc/worklists
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    # Liveness (/live), not /health: a dependency that is down is /health's to
+    # report and must not make the container restart.
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/live']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+      start_interval: 2s
+
+  # Tickets and the event follower's position live here: the append-only file
+  # keeps them across a restart (events are not emitted twice).
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --appendfsync
+      - everysec
+      - --save
+      - ''
+      - --maxmemory
+      - 96mb
+      - --maxmemory-policy
+      - noeviction
+    networks:
+      - backend
+    volumes:
+      - redis-data:/data
+    # The image starts as root, fixes /data and drops to the redis user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 128M
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+      start_interval: 2s
+
+  # The object store of the images. Its console (9001) is turned off: nothing
+  # is published, the bucket is private and reached on the backend network only.
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:268d68a2a3b6fc65f905a61f84d7eab6345ce6bff14f551e2b028ec31e6a1341
+    restart: unless-stopped
+    command: ['server', '/data']
+    environment:
+      MINIO_BROWSER: 'off'
+      MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/minio_root_password
+    secrets:
+      - minio_root_user
+      - minio_root_password
+    networks:
+      - backend
+    volumes:
+      - minio-data:/data
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '0.35'
+          memory: 512M
+    # The image has neither curl nor wget: a readiness probe over /dev/tcp.
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $$status == *' 200 '* ]]"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+
+  # One-shot: creates the private bucket and exits. The client has no shell, so
+  # it reads its server and keys from a config file (a secret), not from env.
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:59f1924e417b6fcfdc0aca321e3bdebe8a56fd0efa7da80037d5eb65a203d687
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MC_CONFIG_DIR: /mc
+    command: ['--config-dir', '/mc', 'mb', '--ignore-existing', 'local/${S3_BUCKET:-dicom}']
+    secrets:
+      - source: mc_config
+        target: /mc/config.json
+    # mc writes its state beside the config: a private scratch folder for it.
+    tmpfs:
+      - /mc:uid=65532,mode=0700
+    networks:
+      - backend
+    restart: 'no'
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 64M
+
+networks:
+  backend:
+    internal: true
+  modality: {}
+  app:
+    name: ${DICOM_APP_NETWORK:-dicom-app}
+
+# The secret files (docs/deploy.md, "Secrets"): one value per file, mode 0600.
+secrets:
+  orthanc_rest_password:
+    file: ${DICOM_SECRETS_DIR:?set DICOM_SECRETS_DIR to the folder of the secret files}/orthanc_rest_password
+  s3_access_key:
+    file: ${DICOM_SECRETS_DIR}/s3_access_key
+  s3_secret_key:
+    file: ${DICOM_SECRETS_DIR}/s3_secret_key
+  minio_root_user:
+    file: ${DICOM_SECRETS_DIR}/minio_root_user
+  minio_root_password:
+    file: ${DICOM_SECRETS_DIR}/minio_root_password
+  mc_config:
+    file: ${DICOM_SECRETS_DIR}/mc_config.json
+
+volumes:
+  minio-data:
+  orthanc-db:
+  orthanc-worklists:
+  redis-data:
