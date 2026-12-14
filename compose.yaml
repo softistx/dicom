@@ -1,16 +1,63 @@
-# Local stack for development. Orthanc and dicom-server join it in slices 1 and 2.
-# MinIO is the object storage Orthanc will write to. The credentials come from
-# the environment (a local .env, never committed); there is no default.
+# Local stack for development: Orthanc (our hardened image) and the MinIO it
+# stores into. dicom-server joins in slice 2. Every value comes from the
+# environment (a local .env copied from .env.example, never committed); there
+# is no default credential.
 services:
+  orthanc:
+    build:
+      context: ./orthanc
+    depends_on:
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      ORTHANC_REST_USER: ${ORTHANC_REST_USER:?set ORTHANC_REST_USER in .env}
+      ORTHANC_REST_PASSWORD: ${ORTHANC_REST_PASSWORD:?set ORTHANC_REST_PASSWORD in .env}
+      ORTHANC_AET: ${ORTHANC_AET:-DICOMHUB}
+      ACCEPTED_AE_TITLES: ${ACCEPTED_AE_TITLES:-{\}}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-dicom}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    # Only the DICOM port is published, on the loopback here (in deploy, on the
+    # tunnel interface only). 8042 (REST, DICOMweb) is never published: the
+    # stack's other services reach it as http://orthanc:8042.
+    ports:
+      - '127.0.0.1:${DICOM_PORT:-4242}:4242'
+    volumes:
+      - orthanc-db:/var/lib/orthanc/db
+      - orthanc-worklists:/var/lib/orthanc/worklists
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+    # Orthanc's image has python3 but neither curl nor wget: the check is
+    # orthanc/healthcheck.py (GET /system with the REST account).
+    healthcheck:
+      test: ['CMD', 'python3', '/usr/local/bin/healthcheck.py']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # MinIO is the object storage Orthanc writes to. The house image (Chainguard,
+  # pinned by digest) has neither curl nor wget, and the former minio/minio tag
+  # is no longer on Docker Hub, hence the readiness probe over /dev/tcp.
   minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
-    command: server /data --console-address ":9001"
+    image: cgr.dev/chainguard/minio@sha256:268d68a2a3b6fc65f905a61f84d7eab6345ce6bff14f551e2b028ec31e6a1341
+    command: ['server', '/data', '--console-address', ':9001']
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
     ports:
-      - '127.0.0.1:9000:9000'
-      - '127.0.0.1:9001:9001'
+      - '127.0.0.1:${MINIO_API_PORT:-9000}:9000'
+      - '127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001'
     volumes:
       - minio-data:/data
     deploy:
@@ -19,11 +66,35 @@ services:
           cpus: '0.5'
           memory: 512M
     healthcheck:
-      test: ['CMD', 'mc', 'ready', 'local']
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $$status == *' 200 '* ]]"
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
+      start_interval: 2s
+
+  # One-shot: creates the private bucket and exits (the client image has no
+  # shell: mc reads the server from MC_HOST_local).
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:59f1924e417b6fcfdc0aca321e3bdebe8a56fd0efa7da80037d5eb65a203d687
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MC_HOST_local: http://${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}:${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}@minio:9000
+    command: ['mb', '--ignore-existing', 'local/${S3_BUCKET:-dicom}']
+    restart: 'no'
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
 
 volumes:
   minio-data:
+  orthanc-db:
+  orthanc-worklists:

@@ -8,7 +8,18 @@
 	},
 	"files": {
 		"ignoreUnknown": false,
-		"includes": ["**", "!**/dist", "!**/generated", "!!.claude/worktrees"]
+		"includes": [
+			"**",
+			"!**/dist",
+			"!**/generated",
+			"!!.claude/worktrees",
+			"!orthanc/orthanc.json",
+			"!orthanc/e2e/synthetic.dump",
+			"!orthanc/healthcheck.py",
+			"!orthanc/check-secrets.sh",
+			"!orthanc/Dockerfile",
+			"!.env.example"
+		]
 	},
 	"formatter": {
 		"enabled": true,
