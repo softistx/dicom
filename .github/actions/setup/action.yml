@@ -6,6 +6,10 @@ inputs:
     description: 'Save the Bun cache at the end of the job. "false" for a job that installs versions bun.lock does not hold: it restores the cache and never writes it.'
     default: 'true'
 
+  npm-token:
+    description: 'Read token for the restricted @softistx packages (the viewer peer @softistx/material). Written to a runtime .npmrc, never to the repository. Empty: public packages only.'
+    default: ''
+
 runs:
   using: 'composite'
   steps:
@@ -41,8 +45,27 @@ runs:
         key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
         restore-keys: |
           bun-${{ runner.os }}-
+    # The restricted @softistx scope needs a read token. It reaches the
+    # step through the environment and lands in an untracked, runner-local
+    # .npmrc; nothing secret is in the repository.
+    - name: Configure the restricted @softistx scope
+      if: inputs.npm-token != ''
+      shell: bash
+      env:
+        NPM_READ_TOKEN: ${{ inputs.npm-token }}
+      run: |
+        {
+          echo "@softistx:registry=https://registry.npmjs.org/"
+          echo "//registry.npmjs.org/:_authToken=${NPM_READ_TOKEN}"
+        } > "$GITHUB_WORKSPACE/.npmrc"
+        chmod 600 "$GITHUB_WORKSPACE/.npmrc"
     - name: Install dependencies
       # Every scope, @softistx/* included, installs from npmjs; the siblings
       # are workspace links.
       run: bun i --frozen-lockfile
       shell: bash
+    # The token file never outlives the install, whatever the runner.
+    - name: Remove the registry auth file
+      if: always() && inputs.npm-token != ''
+      shell: bash
+      run: rm -f "$GITHUB_WORKSPACE/.npmrc"

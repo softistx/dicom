@@ -49,8 +49,12 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/develop
       - name: Setup
         uses: ./.github/actions/setup
+        with:
+          npm-token: ${{ secrets.NPM_TOKEN }}
       - name: Build packages
         run: bun run build
+      - name: No Font Awesome Pro assets
+        run: bun run verify:no-pro-icons
       - name: Dry run
         run: bun run publish:dry-run
       # `scripts/publish.ts` hands `bun publish` a throwaway bunfig holding
