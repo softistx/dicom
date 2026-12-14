@@ -40,7 +40,7 @@ services:
       ORTHANC_REST_PASSWORD_FILE: /run/secrets/orthanc_rest_password
       ORTHANC_AET: ${ORTHANC_AET:-DICOMHUB}
       # The AE allow-list (name: [AET, host IP, port]); {} accepts none.
-      ACCEPTED_AE_TITLES: ${ACCEPTED_AE_TITLES:-{\}}
+      ACCEPTED_AE_TITLES: ${ACCEPTED_AE_TITLES:?set ACCEPTED_AE_TITLES; {} accepts none}
       # Seconds without a new instance before a study is stable (and its event follows).
       ORTHANC__STABLE_AGE: ${STUDY_QUIET_SECONDS:-60}
       S3_ENDPOINT: http://minio:9000
@@ -60,13 +60,13 @@ services:
       - '${DICOM_BIND:?set DICOM_BIND to the tunnel interface address the modalities reach}:${DICOM_PORT:-4242}:4242'
     volumes:
       - orthanc-db:/var/lib/orthanc/db
-      - orthanc-worklists:/var/lib/orthanc/worklists
+      - orthanc-worklists:/var/lib/orthanc/worklists:ro
     security_opt:
       - no-new-privileges:true
     deploy:
       resources:
         limits:
-          cpus: '0.75'
+          cpus: '0.6'
           memory: 1G
     # The bundle has python3, neither curl nor wget: GET /system with the REST account.
     healthcheck:
@@ -122,8 +122,14 @@ services:
       CLAVIX_ISSUER: ${CLAVIX_ISSUER:?set CLAVIX_ISSUER to the Clavix tenant issuer URL}
       CLAVIX_AUDIENCE: ${CLAVIX_AUDIENCE:?set CLAVIX_AUDIENCE to the dicom-server resource identifier}
       # AE title to organisation, for a study with no worklist entry.
-      AE_ORGANIZATIONS: ${AE_ORGANIZATIONS:-{\}}
+      AE_ORGANIZATIONS: ${AE_ORGANIZATIONS:?set AE_ORGANIZATIONS; {} maps none}
       EVENTS_RETENTION_DAYS: ${EVENTS_RETENTION_DAYS:-90}
+      # HTJ2K transcoding (OpenJPH subprocesses, one frame at a time, niced). Raw
+      # samples of the frame being encoded live in the /htj2k tmpfs only.
+      HTJ2K_ENABLED: ${HTJ2K_ENABLED:-true}
+      HTJ2K_CONCURRENCY: ${HTJ2K_CONCURRENCY:-1}
+      HTJ2K_MEMORY_MB: ${HTJ2K_MEMORY_MB:-768}
+      HTJ2K_TMP_DIR: /htj2k
     secrets:
       - orthanc_rest_password
       - s3_access_key
@@ -136,14 +142,16 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+      # Encoder scratch, counted against the memory limit below.
+      - /htj2k:size=128m,uid=1000,mode=0700
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     deploy:
       resources:
         limits:
-          cpus: '0.5'
-          memory: 512M
+          cpus: '0.75'
+          memory: 1G
     # Liveness (/live), not /health: a dependency that is down is /health's to
     # report and must not make the container restart.
     healthcheck:

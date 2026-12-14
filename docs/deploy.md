@@ -6,13 +6,13 @@ How an operator adds the imaging stack to a consuming app's host: Orthanc, `dico
 
 | Service | Role | Limits (CPU / memory) | Published |
 | --- | --- | --- | --- |
-| `orthanc` | receives DICOM from the modalities, serves the worklist, stores images in the bucket | 0.75 / 1 GB | the DICOM port, on `DICOM_BIND` only |
-| `dicom-server` | the gateway: tickets, DICOMweb reads, worklist API, events | 0.5 / 512 MB | nothing (joins the `app` network) |
+| `orthanc` | receives DICOM from the modalities, serves the worklist, stores images in the bucket | 0.6 / 1 GB | the DICOM port, on `DICOM_BIND` only |
+| `dicom-server` | the gateway: tickets, DICOMweb reads, worklist API, events | 0.75 / 1 GB (HTJ2K transcoding, 128 MB encoder tmpfs) | nothing (joins the `app` network) |
 | `redis` | tickets, the event follower's position, queues (append-only file) | 0.15 / 128 MB | nothing |
 | `minio` | the private bucket of the images (console off) | 0.35 / 512 MB | nothing |
 | `minio-init`, `worklists-init` | one-shots: create the bucket, fix a volume's owner | 0.1 / 64 MB, 0.1 / 32 MB | nothing |
 
-The whole kit stays under 1.75 vCPU and about 2.2 GB. Healthchecks run every 30 s with `wget`, `redis-cli`, `python3` or a `/dev/tcp` probe (the images have no `curl`).
+In steady state the kit stays under 1.9 vCPU and about 2.7 GB (the two one-shot containers add 0.2 vCPU and 96 MB while they run at start). Healthchecks run every 30 s with `wget`, `redis-cli`, `python3` or a `/dev/tcp` probe (the images have no `curl`).
 
 Networks: `backend` is `internal: true` (no route out; Orthanc REST on 8042, MinIO, Redis and `dicom-server` talk there and nothing of it is published); `modality` holds Orthanc only; `app` holds `dicom-server` only, for your API or BFF to call `http://dicom-server:3000`.
 
@@ -41,7 +41,7 @@ To try the stack without the registry, build both images from a checkout: `DICOM
 
 ## Secrets
 
-Every credential is a file; none is in the environment, the compose file or `docker inspect`. `deploy/make-secrets.sh <folder>` writes them once (random values, never printed, an existing file is kept):
+Every credential is a file; none is in the compose file, the `.env` or `docker inspect` (the services read the files at start and hold the values in their process environment). `deploy/make-secrets.sh <folder>` writes them once (random values, never printed, an existing file is kept):
 
 | File | Content | Owner uid | Read by |
 | --- | --- | --- | --- |
@@ -103,6 +103,8 @@ Never `docker system prune -a` and never `--volumes`: the volumes hold the index
 - **Worklist leftovers are swept at start.** A crash between a worklist write and its rename leaves a `.<file>.tmp`; `dicom-server` removes them before taking requests.
 - **Any holder of `dicom:tickets` can revoke any ticket.** The scope is per instance, not per ticket: `DELETE /v1/tickets/{ticketId}` works for any machine token holding it. This is why there is one `dicom-server` instance per consuming app and the scope is granted to that app's API only.
 - **Redis has no password.** It is on the internal `backend` network and nothing is published; do not attach other services to it.
+- **Redis is capped.** `maxmemory` is 96 MB with `noeviction`: a full Redis refuses writes (tickets, event state) rather than evicting.
+- **HTJ2K transcoding** runs inside `dicom-server` (one frame at a time, niced, raw samples in a 128 MB tmpfs); `HTJ2K_ENABLED=false` turns it off. See [htj2k.md](./htj2k.md).
 - **No console.** MinIO's console is off and nothing of MinIO is published; reach the bucket from the host with `docker compose exec` into the backend network when you must.
 
 ## Limits and measured use

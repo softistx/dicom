@@ -12,10 +12,17 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
+import { chmod, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { RedisClient } from 'bun';
 import { createApp } from '../../apps/dicom-server/src/app';
 import type { AuditEntry } from '../../apps/dicom-server/src/dicomweb/audit';
+import { createEncoder } from '../../apps/dicom-server/src/htj2k/encoder';
+import { createHtj2kServer } from '../../apps/dicom-server/src/htj2k/serve';
+import type { ObjectStore } from '../../apps/dicom-server/src/htj2k/store';
+import { s3Objects } from '../../apps/dicom-server/src/htj2k/testing';
+import { createTranscoder } from '../../apps/dicom-server/src/htj2k/transcode';
 import { createMetrics } from '../../apps/dicom-server/src/metrics';
 import { createOrthancClient } from '../../apps/dicom-server/src/orthanc';
 import {
@@ -102,6 +109,29 @@ async function waitFor(
 	throw new Error(`timed out waiting for ${what}`);
 }
 
+// Frames transcoded to HTJ2K land in the stack's own MinIO bucket, through @softistx/s3.
+const bucketObjects = s3Objects({
+	bucket: 'dicom',
+	endpoint: 'http://127.0.0.1:19100',
+	region: 'us-east-1',
+	accessKeyId: 'e2e-minio',
+	secretAccessKey: minioPassword,
+});
+// A fresh key namespace per run, so objects a previous run left in the stack's MinIO never leak in.
+const runPrefix = `e2e-${Date.now()}/`;
+const objects: ObjectStore = {
+	put: (key, body, options) =>
+		bucketObjects.put(runPrefix + key, body, options),
+	bytes: (key) => bucketObjects.bytes(runPrefix + key),
+	exists: (key) => bucketObjects.exists(runPrefix + key),
+};
+const metrics = createMetrics();
+const orthanc = createOrthancClient({
+	url: orthancUrl,
+	user: restUser,
+	password: restPassword,
+	timeoutMs: 30_000,
+});
 const redis = new RedisClient(redisUrl);
 const store = redisTicketStore(redis);
 const tickets = createTicketService({ store });
@@ -113,19 +143,15 @@ const app = createApp({
 			throw new Error('the gateway never asks for a machine token');
 		},
 	},
-	metrics: createMetrics(),
+	metrics,
 	tickets,
 	checks: {},
 	healthTimeoutMs: 1000,
 	// The worklist routes are not exercised here.
 	worklist: createWorklistStore({ directory: '/nonexistent', uidRoot: '2.25' }),
 	dicomweb: {
-		orthanc: createOrthancClient({
-			url: orthancUrl,
-			user: restUser,
-			password: restPassword,
-			timeoutMs: 30_000,
-		}),
+		orthanc,
+		htj2k: createHtj2kServer({ store: objects, metrics }),
 		audit: (entry) => audit.push(entry),
 	},
 });
@@ -167,7 +193,37 @@ const issue = (
 		ttlSeconds,
 	});
 
+// The encoder is the one the dicom-server image ships (its `openjph` build
+// stage, the one the runtime stage copies from): the wrappers run its
+// binaries in a container over a shared temporary directory (host limits are
+// off in the spec: they would apply to the docker client, not the encoder).
+const imageTag = 'dicom-server-htj2k-e2e';
+let encoderHome = '';
+
+async function wrapper(name: 'ojph_compress' | 'ojph_expand') {
+	const path = join(encoderHome, `bin-${name}`);
+	await Bun.write(
+		path,
+		`#!/bin/sh\nexec docker run --rm -i --entrypoint /out/${name} -v ${encoderHome}:${encoderHome} ${imageTag} "$@"\n`,
+	);
+	await chmod(path, 0o755);
+	return path;
+}
+
 beforeAll(async () => {
+	encoderHome = await mkdtemp(join(tmpdir(), 'dicom-htj2k-e2e-'));
+	await run([
+		'docker',
+		'build',
+		'-q',
+		'--target',
+		'openjph',
+		'-f',
+		'apps/dicom-server/Dockerfile',
+		'-t',
+		imageTag,
+		'.',
+	]);
 	await run(compose('up', '-d', '--build', 'orthanc', 'modality', 'redis'));
 	await waitFor('orthanc to be healthy', async () => {
 		const out = await run(
@@ -203,6 +259,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	redis.close();
+	await rm(encoderHome, { recursive: true, force: true });
 	// Never `-v`: volumes are kept.
 	await run(compose('down'), { allowFail: true });
 }, 120_000);
@@ -254,7 +311,7 @@ describe('DICOMweb gateway against Orthanc', () => {
 		expect(frames.headers.get('content-type')).toContain('multipart/related');
 		expect((await frames.arrayBuffer()).byteLength).toBeGreaterThan(0);
 
-		// HTJ2K is slice 8: the gateway falls back to what Orthanc serves.
+		// Not transcoded yet: the gateway serves what Orthanc stores.
 		const htj2k = await get(frame, ticket, {
 			accept:
 				'multipart/related; type="application/octet-stream"; transfer-syntax=1.2.840.10008.1.2.4.201',
@@ -399,6 +456,142 @@ describe('DICOMweb gateway against Orthanc', () => {
 			);
 		}
 	}, 60_000);
+});
+
+/** The binary parts of a multipart/related answer. */
+async function multipartParts(response: Response) {
+	const type = response.headers.get('content-type') ?? '';
+	const boundary = /boundary="?([^";]+)"?/i.exec(type)?.[1];
+	expect(boundary).toBeTruthy();
+	const body = Buffer.from(await response.arrayBuffer());
+	const delimiter = Buffer.from(`--${boundary}`);
+	const parts: Array<{ headers: string; data: Uint8Array }> = [];
+	let at = body.indexOf(delimiter);
+	while (at >= 0) {
+		const start = at + delimiter.length;
+		if (body.subarray(start, start + 2).toString() === '--') break;
+		const next = body.indexOf(delimiter, start);
+		if (next < 0) break;
+		const part = body.subarray(start + 2, next - 2); // drop CRLF after the delimiter and before the next
+		const split = part.indexOf('\r\n\r\n');
+		parts.push({
+			headers: part.subarray(0, split).toString(),
+			data: new Uint8Array(part.subarray(split + 4)),
+		});
+		at = next;
+	}
+	return parts;
+}
+
+describe('HTJ2K transcoding against Orthanc and MinIO', () => {
+	const htj2kAccept =
+		'multipart/related; type="image/jphc"; transfer-syntax=1.2.840.10008.1.2.4.202';
+	const frame = (study: string, series: string, instance: string) =>
+		`studies/${study}/series/${series}/instances/${instance}/frames/1`;
+
+	test('the image carries the pinned encoder, runs under its limits and refuses nothing it needs', async () => {
+		const raw = join(encoderHome, 'probe.yuv');
+		await Bun.write(raw, new Uint8Array(32));
+		const out = await run([
+			'docker',
+			'run',
+			'--rm',
+			'--entrypoint',
+			'sh',
+			'-v',
+			`${encoderHome}:${encoderHome}`,
+			imageTag,
+			'-c',
+			`ulimit -t 20 && ulimit -v ${768 * 1024} && nice -n 10 /out/ojph_compress -i ${raw} -o ${join(encoderHome, 'probe.j2c')} -dims '{4,4}' -num_comps 1 -signed false -bit_depth 16 -downsamp '{1,1}' -num_decomps 2 -reversible true -prog_order RPCL && ls /out`,
+		]);
+		expect(out.stdout).toContain('LICENSE');
+		const bytes = new Uint8Array(
+			await Bun.file(join(encoderHome, 'probe.j2c')).arrayBuffer(),
+		);
+		expect([bytes[0], bytes[1]]).toEqual([0xff, 0x4f]);
+	}, 120_000);
+
+	test('a transcoded study serves a decodable HTJ2K frame equal to the stored pixels; another study is served as stored', async () => {
+		const { ticket } = await issue('view', [S1, S2]);
+		const stored = await multipartParts(
+			await get(frame(S1, SERIES1, INSTANCE1), ticket, {
+				accept:
+					'multipart/related; type="application/octet-stream"; transfer-syntax=*',
+			}),
+		);
+		expect(stored).toHaveLength(1);
+		const pixels = stored[0]?.data ?? new Uint8Array();
+		expect(pixels.length).toBe(32);
+
+		const transcoder = createTranscoder({
+			orthanc,
+			store: objects,
+			metrics,
+			concurrency: 1,
+			encoder: createEncoder({
+				compressBin: await wrapper('ojph_compress'),
+				concurrency: 1,
+				timeoutMs: 120_000,
+				cpuSeconds: 0,
+				memoryMb: 0,
+				nice: 0,
+				tmpDir: encoderHome,
+			}),
+		});
+
+		// Before the job runs, S1 is served as stored.
+		const before = await get(frame(S1, SERIES1, INSTANCE1), ticket, {
+			accept: htj2kAccept,
+		});
+		expect(before.status).toBe(200);
+		const beforeParts = await multipartParts(before);
+		expect(beforeParts[0]?.data).toEqual(pixels);
+
+		expect(await transcoder.transcodeStudy(S1)).toEqual({
+			status: 'done',
+			instances: 1,
+			skipped: 0,
+		});
+		expect(await readdir(encoderHome)).not.toContain('frame.yuv');
+
+		// The viewer-shaped HTJ2K request now gets the stored codestream.
+		await Bun.sleep(16_000); // the gateway's manifest cache (15 s) expires
+		const served = await get(frame(S1, SERIES1, INSTANCE1), ticket, {
+			accept: htj2kAccept,
+		});
+		expect(served.status).toBe(200);
+		expect(served.headers.get('content-type')).toContain(
+			'transfer-syntax=1.2.840.10008.1.2.4.202',
+		);
+		const parts = await multipartParts(served);
+		expect(parts).toHaveLength(1);
+		expect(parts[0]?.headers).toContain('image/jphc');
+		const codestream = parts[0]?.data ?? new Uint8Array();
+		expect([codestream[0], codestream[1]]).toEqual([0xff, 0x4f]);
+		expect(codestream.length).not.toBe(pixels.length);
+
+		// ...and it decodes to the original samples.
+		const input = join(encoderHome, 'served.j2c');
+		const decoded = join(encoderHome, 'served.yuv');
+		await Bun.write(input, new Uint8Array(codestream));
+		await run([await wrapper('ojph_expand'), '-i', input, '-o', decoded]);
+		expect(Buffer.from(await Bun.file(decoded).arrayBuffer())).toEqual(
+			Buffer.from(pixels),
+		);
+
+		// S2 was never transcoded: its HTJ2K request is served as stored.
+		const other = await get(frame(S2, SERIES2, INSTANCE2), ticket, {
+			accept: htj2kAccept,
+		});
+		expect(other.status).toBe(200);
+		const otherParts = await multipartParts(other);
+		expect(otherParts[0]?.data.length).toBe(32);
+		expect(other.headers.get('content-type')).not.toContain('image/jphc');
+
+		const text = metrics.render();
+		expect(text).toContain('dicom_htj2k_frames_total{result="encoded"} 1');
+		expect(text).toContain('dicom_htj2k_requests_total{result="served"} 1');
+	}, 300_000);
 });
 
 describe('redisTicketStore against a real Redis', () => {
