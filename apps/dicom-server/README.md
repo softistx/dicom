@@ -47,6 +47,9 @@ Read once at start-up; a missing or malformed value stops the process (exit 78) 
 | `DICOM_UID_ROOT` | UID root of generated study UIDs, at most 40 characters, default `2.25` (UUID-derived, no registered root needed) |
 | `AE_ORGANIZATIONS` | JSON object mapping a modality's AE title to an organisation id, the fallback when no worklist entry matches, default `{}` |
 | `EVENTS_POLL_MS` | how often the change feed is polled, default 2000 |
+| `IMPORT_TMP_DIR` | where an upload is spooled while it is read (local disk, emptied on every path), default `<tmp>/dicom-import` |
+| `IMPORT_MAX_BYTES` / `IMPORT_MAX_FILES` / `IMPORT_MAX_INSTANCE_BYTES` | import caps, default 4 GiB, 50 000 files, 256 MiB per instance |
+| `IMPORT_TICKET_TTL_SECONDS` / `IMPORT_RETENTION_SECONDS` / `IMPORT_SWEEP_MS` | upload ticket life (3600), purge of an uncommitted import (86400), purge interval (600000) |
 | `HEALTH_TIMEOUT_MS` | per-dependency check timeout, default 2000 |
 | `HTJ2K_*` | the background HTJ2K transcoding and its limits (concurrency, timeouts, CPU, memory, nice), see [HTJ2K transcoding](../../docs/htj2k.md) |
 
@@ -75,9 +78,22 @@ Orthanc's Worklists plugin answers a modality's C-FIND from `.wl` files and has 
 - The feed position and the last published instance count per study are kept in Redis (`dicom:events:since`, `dicom:events:emitted`), so a restart resumes where it stopped. Delivery is at least once: the job id is deterministic, so a repeat is a no-op, and the position is saved only after the job is queued.
 - `organizationId` comes from the worklist sidecar of the study's accession number, else from `AE_ORGANIZATIONS` by the sending AE title, else it is `null`.
 - Logs carry identifiers and counts only, never patient fields.
-- `createStudyEvents().emit()` is the hook for `source: "import"` (CD / zip import).
+- `createStudyEvents().emit()` is the hook for `source: "import"` (CD / zip import, below).
 
 Consume the queue with `consumeStudyReceived` from `@softistx/dicom`.
+
+## CD and zip import
+
+`src/imports/` takes a CD image or a zip from the app's relay, shows what it holds, and stores the studies the app confirms. The contract is in [docs/contract.md](../../docs/contract.md).
+
+- The upload is streamed to a private temporary file under the byte cap, then the zip is read from disk: the central directory first, then each entry inflated through a counter that stops at the size it declared. Nothing is held whole in memory except one instance at commit.
+- **Entry names are never paths.** Each file goes to a key the server chose (`quarantine/<importId>/<n>.dcm`); a `..`, absolute, drive-letter or backslash name is skipped and counted. Symbolic links, encrypted entries, zip64 and multi-disk archives are never followed or guessed at. Non-DICOM files, a DICOMDIR and unsupported transfer syntaxes are skipped and counted, not refused.
+- Quarantine is the private bucket. An import is purged on abort, on commit, on any failure and after 24 h; a sweep also removes quarantine objects and temporary files whose import is gone.
+- The commit rewrites `PatientID` (and the issuer), keeping the originals in Original Attributes Sequence, posts each instance to Orthanc, and emits the event itself. The change-feed follower then finds the same instance count already emitted and stays silent for that study, provided the commit posts its instances faster than Orthanc's stable-study delay (`STUDY_QUIET_SECONDS`); a slower commit can let the follower emit a `modality` event with a partial count first.
+- A study whose instances name several patient identifiers is flagged `import.patient-mismatch` and the commit refuses it (422). The commit rewrites `PatientID` and the issuer only; the patient name, birth date and sex keep the values on the media.
+- The server holds up to 4 GiB per open upload on `IMPORT_TMP_DIR`: size the disk for the uploads you expect at once. There is no per-organisation cap on open imports yet.
+- Known limits: an upload cut mid-way stays `uploading` until the purge (the app creates a new import); a commit that fails part-way leaves some instances in Orthanc, and the retry stores the rest (the event is emitted once); importing the same study again with the same instance count is `event: "unchanged"` and emits nothing.
+- Run the end-to-end with `bun run test:import` (a synthetic zip generated in the test, no patient data).
 
 ## Dose reports
 

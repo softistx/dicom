@@ -16,6 +16,7 @@ export const ticketRoutes = (tickets: TicketService) =>
 		app
 			.post(
 				'/tickets',
+				{ bodyLimit: 64 * 1024 },
 				machineScope(SCOPES.tickets),
 				async ({ request, reply }) => {
 					const body: unknown = await request.json().catch(() => undefined);

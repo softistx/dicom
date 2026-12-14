@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_UID_ROOT, isUidRoot } from './uid';
 
@@ -60,6 +62,33 @@ const shape = z.object({
 				return z.NEVER;
 			}
 		}),
+	/** Where a CD or zip upload is spooled while it is read (local disk, cleaned on every path). */
+	IMPORT_TMP_DIR: z.string().min(1).default(join(tmpdir(), 'dicom-import')),
+	/** The most bytes an import archive may hold once unpacked (and its upload may carry). */
+	IMPORT_MAX_BYTES: z.coerce
+		.number()
+		.int()
+		.min(1024)
+		.default(4 * 1024 * 1024 * 1024),
+	/** The most files an import archive may list. */
+	IMPORT_MAX_FILES: z.coerce.number().int().min(1).max(65534).default(50_000),
+	/** The largest single instance an import takes; one is held in memory when committed. */
+	IMPORT_MAX_INSTANCE_BYTES: z.coerce
+		.number()
+		.int()
+		.min(1024)
+		.default(256 * 1024 * 1024),
+	/** How long an upload ticket stays valid. */
+	IMPORT_TICKET_TTL_SECONDS: z.coerce
+		.number()
+		.int()
+		.min(60)
+		.max(86_400)
+		.default(3600),
+	/** An import not committed is purged this long after it was created. */
+	IMPORT_RETENTION_SECONDS: z.coerce.number().int().min(60).default(86_400),
+	/** Wait between two runs of the import purge. */
+	IMPORT_SWEEP_MS: z.coerce.number().int().min(1000).default(600_000),
 	/** Wait between two reads of Orthanc's change feed. */
 	EVENTS_POLL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
 	/** How long the "last emitted" markers of the event follower are kept (days). */
@@ -118,6 +147,15 @@ export interface Config {
 	readonly clavix: { readonly issuer: string; readonly audience: string };
 	readonly worklist: { readonly directory: string; readonly uidRoot: string };
 	readonly aeOrganizations: Readonly<Record<string, string>>;
+	readonly imports: {
+		readonly tmpDir: string;
+		readonly maxBytes: number;
+		readonly maxFiles: number;
+		readonly maxInstanceBytes: number;
+		readonly ticketTtlSeconds: number;
+		readonly retentionSeconds: number;
+		readonly sweepMs: number;
+	};
 	readonly eventsPollMs: number;
 	readonly eventsRetentionSeconds: number;
 	readonly htj2k: {
@@ -210,6 +248,15 @@ export function loadConfig(
 		clavix: { issuer: env.CLAVIX_ISSUER, audience: env.CLAVIX_AUDIENCE },
 		worklist: { directory: env.WORKLIST_DIR, uidRoot: env.DICOM_UID_ROOT },
 		aeOrganizations: env.AE_ORGANIZATIONS,
+		imports: {
+			tmpDir: env.IMPORT_TMP_DIR,
+			maxBytes: env.IMPORT_MAX_BYTES,
+			maxFiles: env.IMPORT_MAX_FILES,
+			maxInstanceBytes: env.IMPORT_MAX_INSTANCE_BYTES,
+			ticketTtlSeconds: env.IMPORT_TICKET_TTL_SECONDS,
+			retentionSeconds: env.IMPORT_RETENTION_SECONDS,
+			sweepMs: env.IMPORT_SWEEP_MS,
+		},
 		eventsPollMs: env.EVENTS_POLL_MS,
 		eventsRetentionSeconds: env.EVENTS_RETENTION_DAYS * 24 * 3600,
 		htj2k: {

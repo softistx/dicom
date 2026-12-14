@@ -1,6 +1,5 @@
 import { clavix } from '@softistx/alxia-clavix';
 import { connectInBackground } from '@softistx/redis';
-import { bindBucket, defineBucket } from '@softistx/s3';
 import {
 	createLogger,
 	createTelemetry,
@@ -21,7 +20,14 @@ import { createEncoder } from './htj2k/encoder';
 import { startHtj2kWorker, withTranscodeOnReceived } from './htj2k/queue';
 import { createHtj2kServer } from './htj2k/serve';
 import { createTranscoder } from './htj2k/transcode';
+import { createImportService } from './imports/service';
+import {
+	redisImportLocker,
+	redisImportStore,
+	s3Quarantine,
+} from './imports/store';
 import { createMetrics } from './metrics';
+import { createObjects } from './objects';
 import { createOrthancClient } from './orthanc';
 import { createTicketService, redisTicketStore } from './tickets/tickets';
 import { createWorklistStore, sweepWorklistTemporaries } from './worklist';
@@ -60,15 +66,13 @@ const redisBackground = connectInBackground(redis, {
 	onUp: () => log.info('redis is back'),
 });
 
-const objects = bindBucket(
-	defineBucket<string>({ bucket: config.s3.bucket, key: (key) => key }),
-	{
-		endpoint: config.s3.endpoint,
-		region: config.s3.region,
-		accessKeyId: config.s3.accessKeyId,
-		secretAccessKey: config.s3.secretAccessKey,
-	},
-);
+const objects = createObjects({
+	bucket: config.s3.bucket,
+	endpoint: config.s3.endpoint,
+	region: config.s3.region,
+	accessKeyId: config.s3.accessKeyId,
+	secretAccessKey: config.s3.secretAccessKey,
+});
 
 // Machine tokens only (client credentials). Sender-constrained (DPoP) tokens are
 // refused until the consuming app asks for them: no `dpop` option is given.
@@ -87,27 +91,6 @@ const eventsState = redisEventsState(redis, config.eventsRetentionSeconds);
 const htj2k = config.htj2k.enabled
 	? createHtj2kServer({ store: objects, metrics })
 	: undefined;
-
-const app = createApp({
-	verifier,
-	metrics,
-	tickets: createTicketService({ store: redisTicketStore(redis) }),
-	dicomweb: { orthanc, timeoutMs: 120_000, ...(htj2k ? { htj2k } : {}) },
-	healthTimeoutMs: config.healthTimeoutMs,
-	worklist: createWorklistStore({
-		directory: config.worklist.directory,
-		uidRoot: config.worklist.uidRoot,
-	}),
-	checks: {
-		orthanc: () => orthanc.ping({ timeoutMs: config.healthTimeoutMs }),
-		redis: async () => {
-			await redis.ping();
-		},
-		s3: async () => {
-			await objects.list({ limit: 1, timeoutMs: config.healthTimeoutMs });
-		},
-	},
-});
 
 const transcode = config.htj2k.enabled
 	? startHtj2kWorker({
@@ -133,17 +116,52 @@ const transcode = config.htj2k.enabled
 	: undefined;
 
 const studyReceived = bindStudyReceivedQueue(redis);
+const events = createStudyEvents({
+	queue: transcode
+		? withTranscodeOnReceived(studyReceived, transcode.queue)
+		: studyReceived,
+	state: eventsState,
+});
+
+const imports = createImportService({
+	store: redisImportStore(redis),
+	locker: redisImportLocker(redis),
+	quarantine: s3Quarantine(objects),
+	orthanc,
+	events,
+	settings: config.imports,
+	now: Date.now,
+	live: new Map(),
+});
+
+const app = createApp({
+	imports,
+	verifier,
+	metrics,
+	tickets: createTicketService({ store: redisTicketStore(redis) }),
+	dicomweb: { orthanc, timeoutMs: 120_000, ...(htj2k ? { htj2k } : {}) },
+	healthTimeoutMs: config.healthTimeoutMs,
+	worklist: createWorklistStore({
+		directory: config.worklist.directory,
+		uidRoot: config.worklist.uidRoot,
+	}),
+	checks: {
+		orthanc: () => orthanc.ping({ timeoutMs: config.healthTimeoutMs }),
+		redis: async () => {
+			await redis.ping();
+		},
+		s3: async () => {
+			await objects.list({ limit: 1, timeoutMs: config.healthTimeoutMs });
+		},
+	},
+});
+
 
 // "Images received" events: follows Orthanc's change feed from its saved position.
 const studyEvents = createFollower({
 	orthanc,
 	state: eventsState,
-	events: createStudyEvents({
-		queue: transcode
-			? withTranscodeOnReceived(studyReceived, transcode.queue)
-			: studyReceived,
-		state: eventsState,
-	}),
+	events,
 	doseReports: createDoseReports({
 		orthanc,
 		queue: bindDoseReportQueue(redis),
@@ -157,14 +175,25 @@ const studyEvents = createFollower({
 });
 studyEvents.start();
 
+// The 24 h purge of imports never committed, and the sweep of what a crash left.
+const sweepImports = () =>
+	imports.sweep().catch((error) => log.warn('import sweep failed', error));
+const importSweeper = setInterval(sweepImports, config.imports.sweepMs);
+void sweepImports();
+
 app
 	.onStop(async () => {
+		clearInterval(importSweeper);
 		await studyEvents.stop();
 		await transcode?.worker.stop();
 		redisBackground.stop();
 		redis.close();
 		await telemetry.close();
 	})
-	.listen({ port: config.port });
+	// The import upload is streamed to disk under its own cap, so the server's body limit is that cap.
+	.listen({
+		port: config.port,
+		maxRequestBodySize: config.imports.maxBytes + 64 * 1024,
+	});
 
 log.info('dicom-server listening', { port: config.port });
