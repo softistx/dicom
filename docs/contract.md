@@ -106,7 +106,8 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 
 - One component taking the DICOMweb root (the app's relay route), a ticket getter (called again on a 401), the studies
   to show (the current one and priors), and callbacks: `onKeyImage({ studyInstanceUid, seriesInstanceUid,
-  sopInstanceUid, frame })` and the measurements.
+  sopInstanceUid, frame, windowCenter, windowWidth, image })` (`image`: a PNG `Blob` of the rendered viewport), the measurements,
+  and `onRequestDownload(studyInstanceUid)`, which the host answers by minting a `download` ticket (the viewer never does).
 - v1 tools: stack scroll and cine, windowing presets (lung, bone, brain…), zoom and pan, length, angle, ROI density,
   MPR for CT and MR, side-by-side priors; a read-only mode (no measurement kept) for patient-facing use.
 - Material tokens, theme and dark mode; lazy-loadable (its WASM codecs never in the app's main bundle); runs under a
