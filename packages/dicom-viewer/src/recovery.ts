@@ -5,6 +5,12 @@ function stripTicketUrl(url: string | undefined): string | undefined {
 	return url?.replace(/^wadors:/, '');
 }
 
+/** The loader words a refused frame as « got status 401 »; a request sent with the old ticket fails that way. */
+function isUnauthorized(raw: unknown): boolean {
+	const text = raw instanceof Error ? raw.message : String(raw);
+	return /status 401\b/.test(text);
+}
+
 interface RecoveryOptions {
 	session: Pick<TicketSession, 'generation' | 'fetch'>;
 	/** Loads the stack again at the image on screen. */
@@ -39,7 +45,8 @@ export function createRecovery(options: RecoveryOptions) {
 				if (reloadedAt !== session.generation) {
 					reloadedAt = session.generation;
 					await reload();
-				} else {
+				} else if (!isUnauthorized(raw)) {
+					// A 401 here is a request sent with the old ticket, still in flight when the stack reloaded.
 					fail({ code: 'decode', message: String(raw) });
 				}
 				return;

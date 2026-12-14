@@ -54,6 +54,18 @@ describe('recovery after a 401', () => {
 		expect(failures).toEqual([{ code: 'decode', message: 'Error: bad data' }]);
 	});
 
+	test('a late 401 of a request sent with the old ticket is ignored after the reload', async () => {
+		const { reloads, failures, recover } = setup();
+		await recover(new Error('401'), frame, signal());
+		await recover(
+			new Error("Couldn't retrieve /frames/1 got status 401"),
+			frame,
+			signal(),
+		);
+		expect(reloads.length).toBe(1);
+		expect(failures).toEqual([]);
+	});
+
 	test('a refused relay is reported with its status and no reload', async () => {
 		const { reloads, failures, recover } = setup('none');
 		relay('none', 403);

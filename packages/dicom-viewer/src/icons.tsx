@@ -79,3 +79,82 @@ export const ChevronDownIcon = () => (
 		<path d="m6 9 6 6 6-6" />
 	</Icon>
 );
+
+export const WindowIcon = () => (
+	<Icon>
+		<circle cx="12" cy="12" r="8" />
+		<path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" />
+	</Icon>
+);
+
+export const ZoomIcon = () => (
+	<Icon>
+		<circle cx="11" cy="11" r="6" />
+		<path d="m20 20-4.2-4.2" />
+		<path d="M11 8.5v5" />
+		<path d="M8.5 11h5" />
+	</Icon>
+);
+
+export const PanIcon = () => (
+	<Icon>
+		<path d="M12 3v18" />
+		<path d="M3 12h18" />
+		<path d="m9 6 3-3 3 3" />
+		<path d="m9 18 3 3 3-3" />
+		<path d="m6 9-3 3 3 3" />
+		<path d="m18 9 3 3-3 3" />
+	</Icon>
+);
+
+export const LengthIcon = () => (
+	<Icon>
+		<path d="m4 16 12-12 4 4L8 20z" />
+		<path d="m8 12 2 2" />
+		<path d="m11 9 2 2" />
+		<path d="m14 6 1.5 1.5" />
+	</Icon>
+);
+
+export const AngleIcon = () => (
+	<Icon>
+		<path d="M4 19 17 5" />
+		<path d="M4 19h16" />
+		<path d="M10 19a6 6 0 0 0-1.6-4" />
+	</Icon>
+);
+
+export const RoiIcon = () => (
+	<Icon>
+		<ellipse cx="12" cy="12" rx="8" ry="5.5" strokeDasharray="3 2.6" />
+	</Icon>
+);
+
+export const InvertIcon = () => (
+	<Icon>
+		<rect x="4" y="4" width="16" height="16" rx="3" />
+		<path d="M12 4v16" />
+		<path d="M12 4h5a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-5z" fill="currentColor" />
+	</Icon>
+);
+
+export const PlayIcon = () => (
+	<Icon>
+		<path d="M8 5.5v13l10-6.5z" fill="currentColor" />
+	</Icon>
+);
+
+export const PauseIcon = () => (
+	<Icon>
+		<path d="M8 5.5v13" strokeWidth="3.2" />
+		<path d="M16 5.5v13" strokeWidth="3.2" />
+	</Icon>
+);
+
+export const TrashIcon = () => (
+	<Icon>
+		<path d="M5 7h14" />
+		<path d="M10 7V4.5h4V7" />
+		<path d="m7 7 1 12.5h8L17 7" />
+	</Icon>
+);

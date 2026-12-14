@@ -12,6 +12,7 @@ import {
 	type SeriesSummary,
 } from './dicomweb';
 import { toViewerError } from './errors';
+import type { AnnotationLike } from './measurements';
 import {
 	createStackController,
 	type FrameState,
@@ -26,6 +27,8 @@ const EMPTY_FRAME: FrameState = {
 	refining: false,
 	window: null,
 	zoom: null,
+	invert: false,
+	playing: false,
 };
 
 interface SeriesLoaderOptions {
@@ -36,6 +39,16 @@ interface SeriesLoaderOptions {
 	/** A frame failed; `signal` aborts with the series that was loading. */
 	onFrameError(raw: unknown, imageId: string, signal: AbortSignal): void;
 	onError?: ((error: ViewerError) => void) | undefined;
+	/** A controller was created for a series: apply the tool and mode the host chose. */
+	onController?: ((controller: StackController) => void) | undefined;
+	/** The measurements of the series changed. */
+	onAnnotations?:
+		| ((
+				annotations: AnnotationLike[],
+				series: SeriesSummary,
+				loaded: LoadedSeries,
+		  ) => void)
+		| undefined;
 }
 
 /** Loads the series of a study, then the images of the active series into a stack. */
@@ -43,6 +56,10 @@ export function useSeriesLoader(options: SeriesLoaderOptions) {
 	const { session, root, studyUid, canvasRef } = options;
 	const onErrorRef = useRef(options.onError);
 	onErrorRef.current = options.onError;
+	const onAnnotationsRef = useRef(options.onAnnotations);
+	onAnnotationsRef.current = options.onAnnotations;
+	const onControllerRef = useRef(options.onController);
+	onControllerRef.current = options.onController;
 	const onFrameErrorRef = useRef(options.onFrameError);
 	onFrameErrorRef.current = options.onFrameError;
 
@@ -108,6 +125,8 @@ export function useSeriesLoader(options: SeriesLoaderOptions) {
 						setFrame(state);
 						if (state.index >= 0 && !state.refining) setLoading(false);
 					},
+					onAnnotations: (annotations) =>
+						onAnnotationsRef.current?.(annotations, series, loaded),
 					onFrameError: (raw, imageId) =>
 						onFrameErrorRef.current(raw, imageId, abort.signal),
 				});
@@ -116,6 +135,7 @@ export function useSeriesLoader(options: SeriesLoaderOptions) {
 					return;
 				}
 				controllerRef.current = controller;
+				onControllerRef.current?.(controller);
 				await controller.show(loaded);
 			} catch (raw) {
 				if (!abort.signal.aborted) fail(raw);

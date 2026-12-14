@@ -1,10 +1,7 @@
 import { init as initCore, utilities } from '@cornerstonejs/core';
 import dicomImageLoader from '@cornerstonejs/dicom-image-loader';
-import {
-	addTool,
-	init as initTools,
-	StackScrollTool,
-} from '@cornerstonejs/tools';
+import { init as initTools } from '@cornerstonejs/tools';
+import { registerReadingTools } from './reading-tools';
 import { TICKET_HEADER, type TicketSession } from './ticket';
 
 /** Sessions by DICOMweb root: the loader is a global, so it asks the root's session for its ticket. */
@@ -63,7 +60,7 @@ export function initEngine(): Promise<void> {
 			},
 		});
 		utilities.imageRetrieveMetadataProvider.add('stack', STACK_RETRIEVE);
-		addTool(StackScrollTool);
+		registerReadingTools();
 	})();
 	return initialised;
 }

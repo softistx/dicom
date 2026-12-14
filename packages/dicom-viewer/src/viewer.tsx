@@ -8,12 +8,16 @@ import {
 import { absoluteRoot } from './dicomweb';
 import { registerSession } from './engine';
 import { ErrorCard } from './error-card';
-import { ScrollIcon } from './icons';
+import { keyAction } from './keys';
+import { type AnnotationLike, toMeasurement } from './measurements';
 import { resolveMessages } from './messages';
+import { presetsFor } from './presets';
+import type { ReadingTool } from './reading-tools';
 import { SliceRow } from './slice-row';
 import { StudyPanel } from './study-panel';
 import { createTicketSession } from './ticket';
-import type { DicomViewerProps } from './types';
+import { Toolbar } from './toolbar';
+import type { DicomViewerProps, ViewerMeasurement } from './types';
 import { useRecovery } from './use-recovery';
 import { useSeriesLoader } from './use-series-loader';
 
@@ -46,6 +50,14 @@ export default function DicomViewerView(props: DicomViewerProps) {
 	useEffect(() => {
 		setActiveStudy(currentStudy);
 	}, [currentStudy]);
+	const onMeasurementsRef = useRef(props.onMeasurementsChange);
+	onMeasurementsRef.current = props.onMeasurementsChange;
+	const [tool, setTool] = useState<ReadingTool>('scroll');
+	const [measures, setMeasures] = useState<readonly ViewerMeasurement[]>([]);
+	const toolRef = useRef(tool);
+	toolRef.current = tool;
+	const readOnlyRef = useRef(readOnly);
+	readOnlyRef.current = readOnly;
 	const [keyImages, setKeyImages] = useState<ReadonlySet<string>>(new Set());
 
 	const canvasRef = useRef<HTMLDivElement>(null);
@@ -56,6 +68,23 @@ export default function DicomViewerView(props: DicomViewerProps) {
 		studyUid: activeStudy,
 		canvasRef,
 		onError: props.onError,
+		onController: (controller) => {
+			controller.tools.setReadOnly(readOnlyRef.current);
+			controller.tools.select(toolRef.current);
+		},
+		onAnnotations: (annotations: AnnotationLike[], summary, loaded) => {
+			const context = {
+				studyInstanceUid: summary.studyInstanceUid,
+				seriesInstanceUid: summary.seriesInstanceUid,
+				images: loaded.images,
+			};
+			const next = annotations.flatMap((item) => {
+				const measurement = toMeasurement(item, context);
+				return measurement ? [measurement] : [];
+			});
+			setMeasures(next);
+			onMeasurementsRef.current?.(next);
+		},
 		onFrameError: (raw, imageId, signal) =>
 			void recoverRef.current?.(raw, imageId, signal),
 	});
@@ -64,29 +93,55 @@ export default function DicomViewerView(props: DicomViewerProps) {
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
 		const controller = controllerRef.current;
-		if (!controller || event.altKey || event.ctrlKey || event.metaKey) return;
-		const handled = (() => {
-			switch (event.key) {
-				case 'ArrowUp':
-				case 'ArrowLeft':
-					controller.scrollBy(-1);
-					return true;
-				case 'ArrowDown':
-				case 'ArrowRight':
-					controller.scrollBy(1);
-					return true;
-				case 'Home':
-					controller.scrollTo(0);
-					return true;
-				case 'End':
-					controller.scrollTo(controller.count - 1);
-					return true;
-				default:
-					return false;
-			}
-		})();
-		if (handled) event.preventDefault();
+		const action = controller ? keyAction(event) : null;
+		if (!controller || !action) return;
+		event.preventDefault();
+		switch (action.type) {
+			case 'scroll':
+				controller.scrollBy(action.delta);
+				break;
+			case 'scrollTo':
+				controller.scrollTo(action.to === 'first' ? 0 : controller.count - 1);
+				break;
+			case 'cine':
+				controller.cine.toggle();
+				break;
+			case 'stop':
+				controller.cine.stop();
+				break;
+			case 'pan':
+				controller.tools.panBy(action.dx, action.dy);
+				break;
+			case 'zoom':
+				controller.tools.zoomBy(action.factor);
+				break;
+			case 'window':
+				controller.tools.windowBy(action.width, action.center);
+				break;
+		}
 	};
+
+	function pickTool(next: ReadingTool): void {
+		setTool(next);
+		controllerRef.current?.tools.select(next);
+	}
+
+	// A host that flips read-only keeps the viewer and its tools in step.
+	useEffect(() => {
+		controllerRef.current?.tools.setReadOnly(readOnly);
+		if (readOnly)
+			setTool((now) =>
+				['length', 'angle', 'roi'].includes(now) ? 'scroll' : now,
+			);
+	}, [readOnly, controllerRef, loader.activeSeries]);
+
+	// The measurements belong to the series on screen.
+	useEffect(() => {
+		return () => {
+			setMeasures([]);
+			onMeasurementsRef.current?.([]);
+		};
+	}, [loader.activeSeries]);
 
 	const current = loadedRef.current?.images[frame.index];
 	const keyId = current ? `${current.sopInstanceUid}/${current.frame}` : '';
@@ -122,19 +177,23 @@ export default function DicomViewerView(props: DicomViewerProps) {
 				/>
 
 				<div className="dv-main">
-					<div
-						className="dv-toolbar"
-						role="toolbar"
-						aria-label={messages.tools}
-					>
-						<button type="button" className="dv-btn" aria-pressed="true">
-							<ScrollIcon />
-							<span className="dv-btn-label">{messages.scroll}</span>
-						</button>
-						{readOnly ? (
-							<span className="dv-badge">{messages.readOnly}</span>
-						) : null}
-					</div>
+					<Toolbar
+						messages={messages}
+						tool={tool}
+						onTool={pickTool}
+						readOnly={readOnly}
+						presets={presetsFor(series?.modality)}
+						window={frame.window}
+						onPreset={(preset) =>
+							controllerRef.current?.tools.windowTo(preset.width, preset.center)
+						}
+						invert={frame.invert}
+						onInvert={() => controllerRef.current?.tools.toggleInvert()}
+						onReset={() => controllerRef.current?.tools.reset()}
+						onClearMeasures={() => controllerRef.current?.tools.clearMeasures()}
+						hasMeasures={measures.length > 0}
+						disabled={frame.count === 0}
+					/>
 
 					<div className="dv-screen">
 						<div
@@ -148,6 +207,11 @@ export default function DicomViewerView(props: DicomViewerProps) {
 							onKeyDown={onKeyDown}
 							onContextMenu={(event) => event.preventDefault()}
 						/>
+						{readOnly ? (
+							<span className="dv-badge dv-badge--screen">
+								{messages.readOnly}
+							</span>
+						) : null}
 						{loading ? (
 							<div
 								className="dv-progress"
@@ -187,6 +251,8 @@ export default function DicomViewerView(props: DicomViewerProps) {
 						index={frame.index}
 						count={frame.count}
 						onScrollTo={(index) => controllerRef.current?.scrollTo(index)}
+						playing={frame.playing}
+						onTogglePlay={() => controllerRef.current?.cine.toggle()}
 						keyImage={
 							readOnly
 								? undefined

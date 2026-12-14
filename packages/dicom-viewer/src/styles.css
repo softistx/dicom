@@ -19,6 +19,7 @@
 	--dv-warning: var(--warning, #b26a00);
 	--dv-ring: var(--ring, var(--dv-primary));
 	--dv-radius: var(--radius, 0.75rem);
+	--dv-meas: var(--dv-measure, #ffd54a);
 	--dv-screen: #0a0a0f;
 	--dv-screen-fg: #e8e6f0;
 
@@ -27,7 +28,9 @@
 	display: flex;
 	flex-direction: column;
 	gap: 0.75rem;
-	min-height: 0;
+	/* Fills the container the host gives it; the minimum keeps a container with no height usable. */
+	height: 100%;
+	min-height: 24rem;
 	color: var(--dv-fg);
 	background: var(--dv-bg);
 	font: 400 0.875rem / 1.4 var(--font-sans, system-ui, sans-serif);
@@ -42,6 +45,7 @@
 .dv-body {
 	display: grid;
 	grid-template-columns: 16rem minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
 	gap: 0.75rem;
 	min-height: 0;
 	flex: 1;
@@ -155,6 +159,7 @@
 	display: flex;
 	align-items: center;
 	gap: 0.5rem;
+	flex-wrap: wrap;
 	padding: 0.375rem;
 	background: var(--dv-card);
 	border: 1px solid var(--dv-border);
@@ -206,6 +211,49 @@
 	outline-offset: 2px;
 }
 
+.dv-group {
+	margin: 0;
+	min-width: 0;
+	border: 0;
+	display: flex;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0 0.5rem 0 0;
+	border-inline-end: 1px solid var(--dv-border);
+}
+
+.dv-group:last-of-type {
+	padding-inline-end: 0;
+	border-inline-end: 0;
+}
+
+.dv-tool {
+	min-height: 2.25rem;
+	min-width: 2.25rem;
+	font-size: 1.25rem;
+}
+
+.dv-tool:disabled,
+.dv-btn:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.dv-select {
+	min-height: 2.25rem;
+	max-width: 11rem;
+	padding: 0 0.625rem;
+	border: 1px solid var(--dv-border);
+	border-radius: 999px;
+	background: var(--dv-card);
+	color: var(--dv-fg);
+	font: inherit;
+}
+
+.dv-select:disabled {
+	opacity: 0.45;
+}
+
 .dv-badge {
 	margin-inline-start: auto;
 	padding: 0.125rem 0.625rem;
@@ -217,8 +265,8 @@
 
 .dv-screen {
 	position: relative;
-	flex: 1;
-	min-height: 18rem;
+	flex: 1 1 0;
+	min-height: 12rem;
 	background: var(--dv-screen);
 	color: var(--dv-screen-fg);
 	border-radius: var(--dv-radius);
@@ -388,20 +436,49 @@
 @container dv (max-width: 56rem) {
 	.dv-body {
 		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto minmax(0, 1fr);
 	}
 
 	.dv-panel {
 		max-height: 11rem;
 	}
+}
 
-	.dv-screen {
-		min-height: 20rem;
-	}
+.dv-badge--screen {
+	display: none;
 }
 
 @container dv (max-width: 30rem) {
-	.dv-btn-label {
+	/* Thumb reach: the toolbar goes under the slider, one scrolling row, 44 px targets. */
+	.dv-toolbar {
+		order: 3;
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+	}
+
+	.dv-group {
+		flex: none;
+	}
+
+	.dv-tool,
+	.dv-select {
+		min-height: 2.75rem;
+		min-width: 2.75rem;
+	}
+
+	.dv-badge--toolbar {
 		display: none;
+	}
+
+	.dv-badge--screen {
+		display: inline-flex;
+		position: absolute;
+		inset-block-end: 0.5rem;
+		inset-inline-start: 0.5rem;
+		margin: 0;
+		background: color-mix(in oklab, var(--dv-screen) 80%, transparent);
+		color: var(--dv-screen-fg);
 	}
 
 	.dv-count {

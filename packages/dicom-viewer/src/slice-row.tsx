@@ -1,4 +1,4 @@
-import { StarIcon } from './icons';
+import { PauseIcon, PlayIcon, StarIcon } from './icons';
 import type { ViewerMessages } from './types';
 
 interface SliceRowProps {
@@ -6,6 +6,8 @@ interface SliceRowProps {
 	index: number;
 	count: number;
 	onScrollTo(index: number): void;
+	playing: boolean;
+	onTogglePlay(): void;
 	/** Absent in read-only mode: the key image star is a measure-side tool. */
 	keyImage?: { marked: boolean; disabled: boolean; onMark(): void } | undefined;
 }
@@ -16,6 +18,17 @@ export function SliceRow(props: SliceRowProps) {
 	const last = Math.max(0, count - 1);
 	return (
 		<div className="dv-sliderrow">
+			<button
+				type="button"
+				className="dv-btn dv-btn--icon"
+				aria-label={props.playing ? messages.pause : messages.play}
+				title={props.playing ? messages.pause : messages.play}
+				aria-keyshortcuts="Enter"
+				disabled={count < 2}
+				onClick={props.onTogglePlay}
+			>
+				{props.playing ? <PauseIcon /> : <PlayIcon />}
+			</button>
 			<input
 				className="dv-slider"
 				type="range"

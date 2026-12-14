@@ -7,13 +7,16 @@ import {
 } from '@cornerstonejs/core';
 import { utilities as metadataUtilities } from '@cornerstonejs/metadata';
 import {
-	StackScrollTool,
+	annotation,
 	Enums as ToolEnums,
 	ToolGroupManager,
 	utilities as toolUtilities,
 } from '@cornerstonejs/tools';
+import { type Cine, createCine } from './cine';
 import type { DicomJsonInstance, LoadedSeries } from './dicomweb';
 import { initEngine } from './engine';
+import { type AnnotationLike, MEASURE_TOOL_NAMES } from './measurements';
+import { createReadingTools, type ReadingTools } from './reading-tools';
 
 export interface FrameState {
 	index: number;
@@ -22,12 +25,16 @@ export interface FrameState {
 	refining: boolean;
 	window: { width: number; center: number } | null;
 	zoom: number | null;
+	invert: boolean;
+	playing: boolean;
 }
 
 export interface StackCallbacks {
 	onFrame(state: FrameState): void;
 	/** A frame failed to load; `status` is the HTTP status when it could be told. */
 	onFrameError(error: unknown, imageId: string): void;
+	/** The measurements on screen changed (drawn, moved, removed); every one still kept. */
+	onAnnotations?(annotations: AnnotationLike[]): void;
 }
 
 export interface StackController {
@@ -37,6 +44,8 @@ export interface StackController {
 	scrollBy(delta: number): void;
 	/** Loads the current stack again, at the image on screen (after a ticket renewal). */
 	reload(): Promise<void>;
+	readonly tools: ReadingTools;
+	readonly cine: Cine;
 	readonly index: number;
 	readonly count: number;
 	destroy(): void;
@@ -44,10 +53,44 @@ export interface StackController {
 
 let counter = 0;
 
+const ANNOTATION_EVENTS = [
+	ToolEnums.Events.ANNOTATION_COMPLETED,
+	ToolEnums.Events.ANNOTATION_MODIFIED,
+	ToolEnums.Events.ANNOTATION_REMOVED,
+] as const;
+
+/** Reports every measurement annotation after the events settle; returns the unwatch function. */
+function watchAnnotations(
+	report: (annotations: AnnotationLike[]) => void,
+): () => void {
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	const flush = (): void => {
+		timer = null;
+		const all = (
+			annotation.state.getAllAnnotations() as AnnotationLike[]
+		).filter((item) =>
+			MEASURE_TOOL_NAMES.includes(item.metadata?.toolName ?? ''),
+		);
+		report(all);
+	};
+	const onEvent = (): void => {
+		if (timer !== null) clearTimeout(timer);
+		timer = setTimeout(flush, 60);
+	};
+	for (const name of ANNOTATION_EVENTS)
+		eventTarget.addEventListener(name, onEvent);
+	return () => {
+		if (timer !== null) clearTimeout(timer);
+		for (const name of ANNOTATION_EVENTS)
+			eventTarget.removeEventListener(name, onEvent);
+	};
+}
+
 function readFrame(
 	viewport: Types.IStackViewport,
 	count: number,
 	refining: boolean,
+	playing: boolean,
 ): FrameState {
 	const voi = viewport.getProperties().voiRange;
 	const lower = voi?.lower ?? null;
@@ -64,6 +107,8 @@ function readFrame(
 					}
 				: null,
 		zoom: viewport.getZoom?.() ?? null,
+		invert: Boolean(viewport.getProperties().invert),
+		playing,
 	};
 }
 
@@ -121,16 +166,32 @@ export async function createStackController(
 	const viewport = engine.getViewport(id) as Types.IStackViewport;
 
 	const toolGroup = ToolGroupManager.createToolGroup(`${id}-tools`);
-	toolGroup?.addTool(StackScrollTool.toolName);
-	toolGroup?.setToolActive(StackScrollTool.toolName, {
-		bindings: [{ mouseButton: ToolEnums.MouseBindings.Wheel }],
-	});
-	toolGroup?.addViewport(id, engine.id);
+	if (!toolGroup) throw new Error('The tool group could not be created');
+	const tools = createReadingTools(toolGroup, viewport, element, () => emit());
+	toolGroup.addViewport(id, engine.id);
 
 	let imageIds: string[] = [];
 	let refining = false;
+	let cine: Cine | null = null;
 	const emit = (): void =>
-		callbacks.onFrame(readFrame(viewport, imageIds.length, refining));
+		callbacks.onFrame(
+			readFrame(viewport, imageIds.length, refining, cine?.playing ?? false),
+		);
+	cine = createCine(() => {
+		const last = imageIds.length - 1;
+		scrollTo(
+			viewport.getCurrentImageIdIndex() >= last
+				? 0
+				: viewport.getCurrentImageIdIndex() + 1,
+		);
+	}, emit);
+	const unwatch = watchAnnotations((annotations) =>
+		callbacks.onAnnotations?.(
+			annotations.filter((item) =>
+				imageIds.includes(item.metadata?.referencedImageId ?? ''),
+			),
+		),
+	);
 	const unlisten = listen(element, {
 		viewportId: id,
 		knows: (imageId) => imageIds.includes(imageId),
@@ -171,6 +232,8 @@ export async function createStackController(
 			);
 		},
 		scrollTo,
+		tools,
+		cine,
 		scrollBy(delta) {
 			scrollTo(viewport.getCurrentImageIdIndex() + delta);
 		},
@@ -186,7 +249,10 @@ export async function createStackController(
 			return imageIds.length;
 		},
 		destroy() {
+			cine.stop();
+			unwatch();
 			unlisten();
+			annotation.state.removeAllAnnotations();
 			toolUtilities.stackPrefetch?.disable(element);
 			ToolGroupManager.destroyToolGroup(`${id}-tools`);
 			engine.destroy();

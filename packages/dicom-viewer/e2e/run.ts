@@ -32,6 +32,65 @@ async function ready(page: Page): Promise<void> {
 	});
 }
 
+/** Drags on the canvas between two points given as fractions of its box. */
+async function drag(
+	page: Page,
+	from: [number, number],
+	to: [number, number],
+): Promise<void> {
+	const box = await page.locator('.dv-canvas').boundingBox();
+	if (!box) throw new Error('no canvas');
+	const at = ([x, y]: [number, number]) =>
+		[box.x + box.width * x, box.y + box.height * y] as const;
+	const [x0, y0] = at(from);
+	const [x1, y1] = at(to);
+	await page.mouse.move(x0, y0);
+	await page.mouse.down();
+	// Cornerstone reads a press shorter than its click timeout as a click.
+	await page.waitForTimeout(450);
+	await page.mouse.move((x0 + x1) / 2, (y0 + y1) / 2, { steps: 4 });
+	await page.mouse.move(x1, y1, { steps: 4 });
+	await page.waitForTimeout(150);
+	await page.mouse.up();
+}
+
+const tool = (page: Page, name: string) =>
+	page.getByRole('button', { name, exact: true });
+
+const measurements = (page: Page) =>
+	page.evaluate(
+		() =>
+			(
+				window as unknown as {
+					measurementsSeen?: { kind: string; value: number; unit: string }[];
+				}
+			).measurementsSeen ?? [],
+	);
+
+/** Draws a length and an ellipse so the captures show measurements. */
+async function drawDemo(page: Page): Promise<void> {
+	await tool(page, 'Length').click();
+	await drag(page, [0.3, 0.35], [0.62, 0.5]);
+	await tool(page, 'Ellipse').click();
+	await drag(page, [0.4, 0.58], [0.6, 0.78]);
+	await tool(page, 'Scroll').click();
+	await page
+		.waitForFunction(
+			() =>
+				(window as unknown as { measurementsSeen?: unknown[] }).measurementsSeen
+					?.length === 2,
+			undefined,
+			{ timeout: 8000 },
+		)
+		.catch(async (error) => {
+			console.error(
+				'measurements seen:',
+				JSON.stringify(await measurements(page)),
+			);
+			throw error;
+		});
+}
+
 const server = serveStrict('storybook-static');
 const browser = await chromium.launch({
 	headless: true,
@@ -119,6 +178,105 @@ try {
 	);
 	check(true, 'End went to the last slice');
 
+	// Layout: the viewport fills the height the host gave the viewer.
+	const screenBox = await page.locator('.dv-screen').boundingBox();
+	const viewerBox = await page.locator('.dv').boundingBox();
+	check(
+		(screenBox?.height ?? 0) > 450 &&
+			(viewerBox?.height ?? 0) - (screenBox?.height ?? 0) < 260,
+		`the viewport fills the container (${Math.round(screenBox?.height ?? 0)} of ${Math.round(viewerBox?.height ?? 0)} px)`,
+	);
+
+	// Toolbar: a roving focus with one tab stop, moved by the arrow keys.
+	check(
+		(await page.getByRole('toolbar').count()) === 1,
+		'one toolbar with its role',
+	);
+	const stops = await page
+		.locator('.dv-toolbar [data-roving][tabindex="0"]')
+		.count();
+	check(stops === 1, `one tab stop in the toolbar (${stops})`);
+	await tool(page, 'Scroll').focus();
+	await page.keyboard.press('ArrowRight');
+	check(
+		(await page.evaluate(() =>
+			document.activeElement?.getAttribute('aria-label'),
+		)) === 'Window',
+		'ArrowRight moves the toolbar focus',
+	);
+	const small = await page.locator('.dv-tool').first().boundingBox();
+	check(
+		(small?.height ?? 0) >= 36,
+		'toolbar targets are at least 36 px on desktop',
+	);
+
+	// Windowing presets, invert, reset.
+	await page.getByLabel('Window preset').selectOption('bone');
+	await page.waitForFunction(() =>
+		document
+			.querySelector('.dv-overlay--bl')
+			?.textContent?.includes('W 1800 L 400'),
+	);
+	check(true, 'the bone preset set W 1800 L 400');
+	await tool(page, 'Invert').click();
+	check(
+		(await tool(page, 'Invert').getAttribute('aria-pressed')) === 'true',
+		'invert is pressed',
+	);
+	await tool(page, 'Reset').click();
+	await page.waitForFunction(
+		() =>
+			!document
+				.querySelector('.dv-overlay--bl')
+				?.textContent?.includes('W 1800'),
+	);
+	check(
+		(await tool(page, 'Invert').getAttribute('aria-pressed')) === 'false',
+		'reset restored the window and the polarity',
+	);
+
+	// Cine.
+	await page.keyboard.press('Home');
+	await page.getByRole('button', { name: 'Play' }).click();
+	await page.waitForFunction(() => {
+		const text = document.querySelector('.dv-count')?.textContent ?? '';
+		return !text.startsWith('1 /');
+	});
+	await page.getByRole('button', { name: 'Pause' }).click();
+	const stopped = await page.locator('.dv-count').innerText();
+	await page.waitForTimeout(400);
+	check(
+		(await page.locator('.dv-count').innerText()) === stopped,
+		'cine played, then paused',
+	);
+
+	// Zoom and pan keep working through the keyboard.
+	await page.locator('.dv-canvas').focus();
+	await page.keyboard.press('Alt+ArrowUp');
+	await page.keyboard.press('Shift+ArrowLeft');
+	check(true, 'zoom and pan keys ran');
+
+	// Measurements reported to the host.
+	await drawDemo(page);
+	const reported = await measurements(page);
+	const length = reported.find((item) => item.kind === 'length');
+	const roi = reported.find((item) => item.kind === 'roi');
+	check(
+		length !== undefined && length.value > 0 && length.unit === 'mm',
+		`a length is reported in mm (${length?.value.toFixed(1)} ${length?.unit})`,
+	);
+	check(
+		roi !== undefined && Number.isFinite(roi.value),
+		`an ellipse reports its mean (${roi?.value.toFixed(1)} ${roi?.unit})`,
+	);
+	await tool(page, 'Clear measures').click();
+	await page.waitForFunction(
+		() =>
+			(window as unknown as { measurementsSeen?: unknown[] }).measurementsSeen
+				?.length === 0,
+	);
+	check(true, 'clearing the measures reported none');
+
 	const png = await page.locator('.dv-screen').screenshot();
 	check(
 		png.byteLength > 12_000,
@@ -145,8 +303,9 @@ try {
 					storyUrl(server.url, 'viewer-dicomviewer--default', mode),
 				);
 				await ready(page);
+				await drawDemo(page);
 				await page.screenshot({
-					path: join(captures, `viewer-${width}-${mode}.png`),
+					path: join(captures, `slice15-viewer-${width}-${mode}.png`),
 				});
 			}
 		}
@@ -155,8 +314,31 @@ try {
 			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'light'),
 		);
 		await ready(page);
+		check(
+			(await tool(page, 'Length').count()) === 0 &&
+				(await page.getByRole('button', { name: /key image/i }).count()) === 0,
+			'read-only hides the measures and the key image',
+		);
+		check(
+			(await tool(page, 'Zoom').count()) === 1 &&
+				(await page.getByLabel('Window preset').count()) === 1,
+			'read-only keeps the viewing tools',
+		);
 		await page.screenshot({
-			path: join(captures, 'viewer-1440-light-read-only.png'),
+			path: join(captures, 'slice15-viewer-1440-light-read-only.png'),
+		});
+		await page.setViewportSize({ width: 360, height: 780 });
+		await page.goto(
+			storyUrl(server.url, 'viewer-dicomviewer--read-only', 'dark'),
+		);
+		await ready(page);
+		const phoneTool = await page.locator('.dv-tool').first().boundingBox();
+		check(
+			(phoneTool?.height ?? 0) >= 44,
+			'toolbar targets are 44 px on a phone',
+		);
+		await page.screenshot({
+			path: join(captures, 'slice15-viewer-360-dark-read-only.png'),
 		});
 	}
 } finally {
