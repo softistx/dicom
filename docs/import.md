@@ -10,6 +10,35 @@ POST /v1/imports/{id}/commit    { studyInstanceUids, patient: { id, issuer } }
 DELETE /v1/imports/{id}     abort and remove everything
 ```
 
+## Client
+
+`@softistx/dicom` wraps these calls. The client needs a Clavix machine token with the scope **`dicom:import`** (the upload itself needs no token, only the import ticket).
+
+```ts
+import { createDicomClient, importUploadRequest } from '@softistx/dicom';
+
+const dicom = createDicomClient({
+	baseUrl: 'http://dicom-server:3000',
+	token: () => getMachineToken(), // scope dicom:import
+});
+
+const start = await dicom.imports.start({ organizationId, subject: userId });
+// { importId, uploadTicket, expiresAt, maxBytes, maxFiles }
+
+// Your relay streams the browser's archive; importUploadRequest gives the URL and header.
+const upload = importUploadRequest('http://dicom-server:3000', start);
+await fetch(upload.url, { method: upload.method, headers: upload.headers, body: request.body, duplex: 'half' });
+
+const state = await dicom.imports.get(start.importId); // status 'uploading' | 'parsed' | 'failed'
+const result = await dicom.imports.commit(start.importId, {
+	studyInstanceUids: ['1.2.840.1'],
+	patient: { id: 'P-1', issuer: 'hospital' },
+});
+await dicom.imports.abort(start.importId); // the alternative to commit
+```
+
+Every refusal throws `DicomError` with the server's `code` and `status` (the table below). `subject` is a string, 1 to 256 characters.
+
 ## Flow
 
 ```ts

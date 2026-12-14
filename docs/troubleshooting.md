@@ -86,6 +86,30 @@ A secret file is missing, unreadable or empty (`ORTHANC_REST_PASSWORD_FILE`, `S3
 
 Every required variable has a `:?` message naming it; copy `deploy/.env.example` and fill it.
 
+### `DicomError: import.request` (400) on start or commit
+
+The body is invalid. `start` needs `organizationId` and a string `subject` (1 to 256 characters, not an object); `commit` needs 1 to 1000 distinct study UIDs and `patient.id` (plain text, no backslash or control character). A `PUT` without a body also answers it. See [import](./import.md).
+
+### `401 import.ticket` / `import.ticket-expired` on the upload
+
+The upload ticket is wrong, missing, expired (`IMPORT_TICKET_TTL_SECONDS`, 1 h) or the import is unknown: the server does not say which. Send `Authorization: ImportTicket <uploadTicket>` exactly as `start` returned it (`importUploadRequest` builds it), not a machine token, and start a new import after expiry. See [import](./import.md).
+
+### `404 import.not-found`
+
+No such import: wrong id, aborted, or purged after `IMPORT_RETENTION_SECONDS` (24 h) without a commit. Start a new import.
+
+### `409 import.state` / `409 import.aborted`
+
+The call does not fit the import's state: a commit before the status is `parsed`, a second upload on the same import, or an import that was aborted. Poll `imports.get` until `parsed`; upload once per import. See [import](./import.md).
+
+### `413 import.too-large` / `422 import.unreadable`
+
+The unpacked archive passed `maxBytes` or `maxFiles` (returned by `start`), or it is not a readable archive of DICOM files. Check the size client side against `maxBytes`, and send a zip of the CD's files. See [import](./import.md).
+
+### `502 import.upstream` / `503 import.unavailable`
+
+`import.upstream`: Orthanc did not take the studies; send the commit again. `import.unavailable`: the import could not be stored (see the next entry for the volume); try again. See [import](./import.md).
+
 ### Imports fail with `import.unavailable` after an upgrade
 
 The `dicom-import` volume must be writable by uid 1000; `worklists-init` fixes it at start. If you mounted your own folder, `chown 1000:1000` it.

@@ -11,7 +11,7 @@ import { createDicomClient } from '@softistx/dicom';
 
 const dicom = createDicomClient({
 	baseUrl: 'https://dicom.internal',
-	token: () => getMachineToken(), // Clavix client credentials, scope dicom:tickets
+	token: () => getMachineToken(), // Clavix client credentials, scopes dicom:tickets (tickets), dicom:import (imports)
 });
 
 const { ticket, ticketId, expiresAt } = await dicom.createTicket({
@@ -76,6 +76,29 @@ await cancelWorklistItem(server, 'ACC-2026-0001', { organizationId: 'org-1' });
 - Publishing is idempotent: the same accession number again replaces the entry (one entry, the same `studyInstanceUid`).
 - An accession number must be a DICOM SH of at most 16 printable ASCII characters (no backslash, no surrounding space); `isAccessionNumber()` and `assertAccessionNumber()` check it, and both functions throw `InvalidAccessionNumberError` before any call.
 - A refusal is a `DicomServerError` with the server's stable `code`, for example `worklist.conflict` (the number belongs to another organisation, or another study UID is given).
+
+## Imports
+
+```ts
+import { createDicomClient, importUploadRequest } from '@softistx/dicom';
+
+// `dicom` is the client above; its token needs the scope `dicom:import`.
+const start = await dicom.imports.start({ organizationId, subject: userId });
+
+// In the relay route that receives the browser's upload (the ticket authorises it, no machine token):
+const upload = importUploadRequest('http://dicom-server:3000', start);
+await fetch(upload.url, { method: upload.method, headers: upload.headers, body: request.body, duplex: 'half' });
+
+const state = await dicom.imports.get(start.importId); // poll until status is 'parsed'
+await dicom.imports.commit(start.importId, {
+	studyInstanceUids: state.studies.map((study) => study.studyInstanceUid),
+	patient: { id: 'P-1', issuer: 'hospital' },
+});
+await dicom.imports.abort(start.importId); // instead of commit: removes everything held
+```
+
+- `start`, `get`, `commit` and `abort` need the machine scope `dicom:import`; the upload needs only the import ticket.
+- A refusal throws `DicomError` with the server's `code` (`import.not-found`, `import.state`, `import.busy`, ...) and `status`. See [docs/import.md](https://github.com/softistx/dicom/blob/main/docs/import.md).
 
 ## Dose reports
 
