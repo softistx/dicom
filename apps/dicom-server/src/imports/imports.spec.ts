@@ -29,6 +29,19 @@ import {
 	memoryQuarantine,
 } from './store';
 import { DICOMDIR_STORAGE, dicomFile, type ZipFile, zip } from './testing';
+
+interface Body {
+	status?: string;
+	code?: string;
+	studies?: unknown[];
+	errors?: unknown[];
+	event?: string;
+	importId?: string;
+	uploadTicket?: string;
+	expiresAt?: string;
+	skipped?: Record<string, number>;
+}
+
 import { entryBytes, isUnsafeName, readZipDirectory, ZipError } from './zip';
 
 let issuer: TestIssuer;
@@ -185,7 +198,10 @@ const upload = (
 
 const status = async (h: Harness, importId: string) => {
 	const response = await call(h, `/v1/imports/${importId}`);
-	return { code: response.status, body: (await response.json()) as any };
+	return {
+		code: response.status,
+		body: (await response.json()) as Body,
+	};
 };
 
 const commit = (h: Harness, importId: string, body: unknown) =>
@@ -236,7 +252,7 @@ describe('the import lifecycle', () => {
 				instanceCount: 1,
 			},
 		]);
-		expect(body.skipped.notDicom).toBe(1);
+		expect(body.skipped?.['notDicom']).toBe(1);
 		expect(await leftovers()).toBe(0);
 
 		const done = await commit(h, created.importId, {
@@ -276,7 +292,9 @@ describe('the import lifecycle', () => {
 			patient: { id: 'P', issuer: null },
 		});
 		expect(response.status).toBe(422);
-		expect(((await response.json()) as any).code).toBe('import.unknown-study');
+		expect(((await response.json()) as { code?: string }).code).toBe(
+			'import.unknown-study',
+		);
 		expect(h.posted).toHaveLength(0);
 	});
 
@@ -334,7 +352,9 @@ describe('the import lifecycle', () => {
 			archive([{ name: 'a.txt', data: new TextEncoder().encode('no') }]),
 		);
 		expect(response.status).toBe(422);
-		expect(((await response.json()) as any).code).toBe('import.unreadable');
+		expect(((await response.json()) as { code?: string }).code).toBe(
+			'import.unreadable',
+		);
 		expect((await status(h, created.importId)).body.status).toBe('failed');
 		expect(h.quarantine.objects.size).toBe(0);
 		expect(await leftovers()).toBe(0);
@@ -377,7 +397,9 @@ describe('caps are enforced while streaming', () => {
 		});
 		const response = await upload(h, created, stream);
 		expect(response.status).toBe(413);
-		expect(((await response.json()) as any).code).toBe('import.too-large');
+		expect(((await response.json()) as { code?: string }).code).toBe(
+			'import.too-large',
+		);
 		expect(await leftovers()).toBe(0);
 		expect(h.quarantine.objects.size).toBe(0);
 	});
@@ -451,7 +473,7 @@ describe('caps are enforced while streaming', () => {
 			]),
 		);
 		const { body } = await status(h, created.importId);
-		expect(body.skipped.oversized).toBe(1);
+		expect(body.skipped?.['oversized']).toBe(1);
 		expect(body.studies).toHaveLength(1);
 	});
 });
@@ -479,9 +501,11 @@ describe('hostile archives', () => {
 			]),
 		);
 		const { body } = await status(h, created.importId);
-		expect(body.skipped.unsafeName).toBe(3);
-		expect(body.skipped.symlink).toBe(1);
-		expect(body.studies[0].instanceCount).toBe(1);
+		expect(body.skipped?.['unsafeName']).toBe(3);
+		expect(body.skipped?.['symlink']).toBe(1);
+		expect(
+			(body.studies as { instanceCount: number }[])[0]?.instanceCount,
+		).toBe(1);
 		// Nothing was written under an archive name: only the spool dir, now empty.
 		expect(await leftovers()).toBe(0);
 	});
@@ -499,9 +523,11 @@ describe('hostile archives', () => {
 			]),
 		);
 		const { body } = await status(h, created.importId);
-		expect(body.skipped.encrypted).toBe(1);
-		expect(body.skipped.corrupt).toBe(1);
-		expect(body.studies[0].instanceCount).toBe(1);
+		expect(body.skipped?.['encrypted']).toBe(1);
+		expect(body.skipped?.['corrupt']).toBe(1);
+		expect(
+			(body.studies as { instanceCount: number }[])[0]?.instanceCount,
+		).toBe(1);
 		expect(h.quarantine.objects.size).toBe(2); // the fine one and the manifest
 	});
 
@@ -524,7 +550,7 @@ describe('hostile archives', () => {
 			]),
 		);
 		const { body } = await status(h, created.importId);
-		expect(body.skipped.dicomdir).toBe(1);
+		expect(body.skipped?.['dicomdir']).toBe(1);
 		expect(body.studies).toHaveLength(1);
 	});
 
@@ -540,8 +566,10 @@ describe('hostile archives', () => {
 			]),
 		);
 		const { body } = await status(h, created.importId);
-		expect(body.skipped.duplicate).toBe(1);
-		expect(body.studies[0].instanceCount).toBe(1);
+		expect(body.skipped?.['duplicate']).toBe(1);
+		expect(
+			(body.studies as { instanceCount: number }[])[0]?.instanceCount,
+		).toBe(1);
 	});
 
 	it('reports a study whose instances name different patients', async () => {
@@ -570,8 +598,11 @@ describe('hostile archives', () => {
 			]),
 		);
 		const { body } = await status(h, created.importId);
-		expect(body.errors[0].code).toBe('import.patient-mismatch');
-		expect(body.errors[0].studyInstanceUid).toBe(STUDY_A);
+		const first = (
+			body.errors as { code: string; studyInstanceUid: string }[]
+		)[0];
+		expect(first?.code).toBe('import.patient-mismatch');
+		expect(first?.studyInstanceUid).toBe(STUDY_A);
 	});
 });
 
@@ -627,7 +658,7 @@ describe('the zip reader', () => {
 		for (const method of [0, 8] as const) {
 			const bytes = file(zip([{ name: 'a', data, method }]));
 			const directory = await readZipDirectory(bytes, limits);
-			const entry = directory.entries[0]!;
+			const entry = directory.entries[0] as (typeof directory.entries)[number];
 			const parts: Uint8Array[] = [];
 			for await (const chunk of entryBytes(bytes, entry, directory.dataLimit))
 				parts.push(chunk);
@@ -639,7 +670,7 @@ describe('the zip reader', () => {
 			(async () => {
 				for await (const _ of entryBytes(
 					bad,
-					directory.entries[0]!,
+					directory.entries[0] as (typeof directory.entries)[number],
 					directory.dataLimit,
 				));
 			})(),

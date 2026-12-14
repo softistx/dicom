@@ -299,8 +299,11 @@ export function createOrthancClient(options: OrthancOptions): OrthancClient {
 			}
 			try {
 				const answer = (await response.json()) as {
+					// biome-ignore lint/style/useNamingConvention: Orthanc's JSON
 					ID?: string;
+					// biome-ignore lint/style/useNamingConvention: Orthanc's JSON
 					ParentStudy?: string;
+					// biome-ignore lint/style/useNamingConvention: Orthanc's JSON
 					Status?: string;
 				};
 				if (!answer.ID || !answer.ParentStudy)

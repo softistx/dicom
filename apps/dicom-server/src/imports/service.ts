@@ -79,7 +79,7 @@ export function createImportService(context: ImportContext): ImportService {
 	): Promise<ImportRecord | undefined> {
 		return locker.run(importId, async () => {
 			const record = await store.get(importId);
-			if (!record || record.phase !== 'uploading') return undefined;
+			if (record?.phase !== 'uploading') return undefined;
 			const next = change(record);
 			await store.put(next, ttl());
 			return next;
@@ -215,7 +215,7 @@ export function createImportService(context: ImportContext): ImportService {
 				return refuse(413, 'import.too-large');
 			const taken = await locker.run(importId, async () => {
 				const current = await store.get(importId);
-				if (!current || current.phase !== 'created') return undefined;
+				if (current?.phase !== 'created') return undefined;
 				const next: ImportRecord = {
 					...current,
 					phase: 'uploading',

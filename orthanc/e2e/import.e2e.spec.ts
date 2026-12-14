@@ -295,7 +295,9 @@ describe('CD / zip import against Orthanc, MinIO and Redis', () => {
 		const ids = (await found.json()) as string[];
 		expect(ids).toHaveLength(1);
 		const study = (await (await orthancGet(`/studies/${ids[0]}`)).json()) as {
+			// biome-ignore lint/style/useNamingConvention: Orthanc's JSON
 			PatientMainDicomTags: { PatientID: string };
+			// biome-ignore lint/style/useNamingConvention: Orthanc's JSON
 			MainDicomTags: { StudyInstanceUID: string };
 		};
 		expect(study.MainDicomTags.StudyInstanceUID).toBe(S1);
