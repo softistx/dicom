@@ -19,7 +19,6 @@
         "@softistx/alxia": "^0.29.1",
         "@softistx/alxia-clavix": "^0.14.0",
         "@softistx/alxia-jwt": "^0.11.0",
-        "@softistx/janus-webhooks": "^0.18.7",
         "@softistx/redis": "^0.24.2",
         "@softistx/s3": "^0.13.2",
         "@softistx/telemetry": "^0.5.1",
@@ -127,10 +126,6 @@
     "@softistx/dicom-server": ["@softistx/dicom-server@workspace:apps/dicom-server"],
 
     "@softistx/dicom-viewer": ["@softistx/dicom-viewer@workspace:packages/dicom-viewer"],
-
-    "@softistx/janus": ["@softistx/janus@0.90.0", "", { "peerDependencies": { "typescript": "^6.0.3 || ^7.0.0" } }, "sha512-r557kMdSKlg6f/WTB5feDE/u/m0DEoz6iz97KqbwFQn+GejPswjLLVuNMyNpBRJ7xkcAxv/RFBClkvrmI5GZug=="],
-
-    "@softistx/janus-webhooks": ["@softistx/janus-webhooks@0.18.7", "", { "peerDependencies": { "@softistx/janus": "^0.90.0", "typescript": "^6.0.3 || ^7.0.0" } }, "sha512-Lk5NX+bjSyny3SHvaDzEy1dYqW22GWNOugwJKOK0WexoUpjuaLbp6vbvWikLzIY5jSwPffxBAELYrzcsdANK9w=="],
 
     "@softistx/redis": ["@softistx/redis@0.24.2", "", { "peerDependencies": { "redis-memory-server": ">=0.17.1 <0.18", "typescript": "^6.0.3 || ^7.0.0", "zod": ">=4.6.5 <5" }, "optionalPeers": ["redis-memory-server"] }, "sha512-amXXr+a0/25byHeubuKE2TQ64gwf1+DTCZLXYHCRz5ZYEIHUg59nIBFwuG2o2OR1W3PpCuEVHE4sVYaZB9EI9w=="],
 

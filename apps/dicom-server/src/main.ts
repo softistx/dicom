@@ -12,6 +12,7 @@ import { acceptedIssuer } from './auth';
 import { ConfigError, loadConfig } from './config';
 import { createMetrics } from './metrics';
 import { createOrthancClient } from './orthanc';
+import { createTicketService, redisTicketStore } from './tickets/tickets';
 
 /** The DICOMweb gateway in front of Orthanc (slice 2: its foundation; the routes come with the next slices). */
 
@@ -67,6 +68,7 @@ const verifier = clavix({
 const app = createApp({
 	verifier,
 	metrics: createMetrics(),
+	tickets: createTicketService({ store: redisTicketStore(redis) }),
 	healthTimeoutMs: config.healthTimeoutMs,
 	checks: {
 		orthanc: () => orthanc.ping({ timeoutMs: config.healthTimeoutMs }),

@@ -2,6 +2,8 @@ import { alxia, health } from '@softistx/alxia';
 import type { ClavixVerifier } from '@softistx/alxia-clavix';
 import { createLogger } from '@softistx/telemetry';
 import type { Metrics } from './metrics';
+import { ticketRoutes } from './tickets/routes';
+import type { TicketService } from './tickets/tickets';
 
 /** What a dependency check needs: it throws (or returns false) when the dependency is down. */
 export type Check = () => Promise<unknown> | unknown;
@@ -9,6 +11,7 @@ export type Check = () => Promise<unknown> | unknown;
 export interface AppDependencies {
 	readonly verifier: Pick<ClavixVerifier, 'bearer'>;
 	readonly metrics: Metrics;
+	readonly tickets: TicketService;
 	/** Readiness checks by name: `orthanc`, `redis`, `s3`. */
 	readonly checks: Readonly<Record<string, Check>>;
 	readonly healthTimeoutMs: number;
@@ -26,7 +29,7 @@ const log = createLogger('dicom-server.http');
  *   503 when one is down. The consuming app treats imaging as degraded, never
  *   as its own failure, when this is not 200.
  * - `GET /metrics`: Prometheus text. Internal network only, never published.
- * - `/v1/machine/*`: behind a Clavix machine token.
+ * - `/v1/machine/*`, `/v1/tickets`: behind a Clavix machine token (tickets: scope `dicom:tickets`).
  */
 export function createApp(deps: AppDependencies) {
 	const { metrics } = deps;
@@ -102,7 +105,8 @@ export function createApp(deps: AppDependencies) {
 						tenant: user.tenant,
 						scopes: user.scopes,
 					}),
-				),
+				)
+				.plugin(ticketRoutes(deps.tickets)),
 		);
 }
 
