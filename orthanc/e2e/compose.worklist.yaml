@@ -1,0 +1,7 @@
+# Added to ../../compose.yaml and compose.e2e.yaml by worklist.e2e.spec.ts: the
+# worklist folder is a host directory that the spec writes into with the real
+# dicom-server code, and Orthanc reads.
+services:
+  orthanc:
+    volumes:
+      - ${WORKLIST_E2E_DIR:?set by worklist.e2e.spec.ts}:/var/lib/orthanc/worklists

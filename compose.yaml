@@ -1,0 +1,199 @@
+# Local stack for development: Orthanc (our hardened image), the MinIO it
+# stores into, Redis, and dicom-server in front of Orthanc. Every value comes from the
+# environment (a local .env copied from .env.example, never committed); there
+# is no default credential.
+services:
+  orthanc:
+    build:
+      context: ./orthanc
+    depends_on:
+      minio:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      ORTHANC_REST_USER: ${ORTHANC_REST_USER:?set ORTHANC_REST_USER in .env}
+      ORTHANC_REST_PASSWORD: ${ORTHANC_REST_PASSWORD:?set ORTHANC_REST_PASSWORD in .env}
+      ORTHANC_AET: ${ORTHANC_AET:-DICOMHUB}
+      ACCEPTED_AE_TITLES: ${ACCEPTED_AE_TITLES:-{\}}
+      # The quiet period: seconds without a new instance before a study is stable
+      # (the "images received" event follows). Orthanc's own setting, by environment.
+      ORTHANC__STABLE_AGE: ${STUDY_QUIET_SECONDS:-60}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-dicom}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    # Only the DICOM port is published, on the loopback here (in deploy, on the
+    # tunnel interface only). 8042 (REST, DICOMweb) is never published: the
+    # stack's other services reach it as http://orthanc:8042.
+    ports:
+      - '127.0.0.1:${DICOM_PORT:-4242}:4242'
+    volumes:
+      - orthanc-db:/var/lib/orthanc/db
+      - orthanc-worklists:/var/lib/orthanc/worklists
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+    # Orthanc's image has python3 but neither curl nor wget: the check is
+    # orthanc/healthcheck.py (GET /system with the REST account).
+    healthcheck:
+      test: ['CMD', 'python3', '/usr/local/bin/healthcheck.py']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # One-shot: makes the worklist volume writable by dicom-server (uid 1000,
+  # never root at run time). Orthanc only reads it.
+  worklists-init:
+    build:
+      context: .
+      dockerfile: apps/dicom-server/Dockerfile
+    user: '0:0'
+    entrypoint: ['chown', '1000:1000', '/var/lib/orthanc/worklists']
+    volumes:
+      - orthanc-worklists:/var/lib/orthanc/worklists
+    restart: 'no'
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64M
+
+  # The gateway. Reaches Orthanc (never published), Redis and the object store on
+  # the stack's network; only machine tokens of the configured Clavix issuer are
+  # accepted. 3000 is published on the loopback for local use only.
+  dicom-server:
+    build:
+      context: .
+      dockerfile: apps/dicom-server/Dockerfile
+    depends_on:
+      orthanc:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      worklists-init:
+        condition: service_completed_successfully
+    environment:
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_REST_USER: ${ORTHANC_REST_USER:?set ORTHANC_REST_USER in .env}
+      ORTHANC_REST_PASSWORD: ${ORTHANC_REST_PASSWORD:?set ORTHANC_REST_PASSWORD in .env}
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-dicom}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+      # Empty when unset: dicom-server then refuses to start and names the variable.
+      CLAVIX_ISSUER: ${CLAVIX_ISSUER:-}
+      CLAVIX_AUDIENCE: ${CLAVIX_AUDIENCE:-}
+      # AE title to organisation, for the events of a study with no worklist entry.
+      AE_ORGANIZATIONS: ${AE_ORGANIZATIONS:-{\}}
+      # HTJ2K transcoding of stable studies: one bounded encoder at a time, niced,
+      # with a CPU-seconds and an address-space limit per frame (docs/htj2k.md).
+      HTJ2K_ENABLED: ${HTJ2K_ENABLED:-true}
+      HTJ2K_CONCURRENCY: ${HTJ2K_CONCURRENCY:-1}
+      HTJ2K_FRAME_TIMEOUT_MS: ${HTJ2K_FRAME_TIMEOUT_MS:-60000}
+      HTJ2K_JOB_TIMEOUT_MS: ${HTJ2K_JOB_TIMEOUT_MS:-3600000}
+      HTJ2K_CPU_SECONDS: ${HTJ2K_CPU_SECONDS:-120}
+      HTJ2K_MEMORY_MB: ${HTJ2K_MEMORY_MB:-768}
+      HTJ2K_NICE: ${HTJ2K_NICE:-10}
+    ports:
+      - '127.0.0.1:${DICOM_SERVER_PORT:-3000}:3000'
+    # The worklist entries (.wl files) Orthanc's Worklists plugin serves.
+    volumes:
+      - orthanc-worklists:/var/lib/orthanc/worklists
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          # The gateway plus one niced encoder (a frame can hold tens of MB while it encodes).
+          cpus: '1.5'
+          memory: 1G
+    # Liveness (/live), not /health: a dependency that is down is /health's to
+    # report and must not make the container restart.
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/live']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+      start_interval: 2s
+
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+      start_interval: 2s
+
+  # MinIO is the object storage Orthanc writes to. The house image (Chainguard,
+  # pinned by digest) has neither curl nor wget, and the former minio/minio tag
+  # is no longer on Docker Hub, hence the readiness probe over /dev/tcp.
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:268d68a2a3b6fc65f905a61f84d7eab6345ce6bff14f551e2b028ec31e6a1341
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - '127.0.0.1:${MINIO_API_PORT:-9000}:9000'
+      - '127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - minio-data:/data
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && read -r status <&3 && [[ $$status == *' 200 '* ]]"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+
+  # One-shot: creates the private bucket and exits (the client image has no
+  # shell: mc reads the server from MC_HOST_local).
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:59f1924e417b6fcfdc0aca321e3bdebe8a56fd0efa7da80037d5eb65a203d687
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MC_HOST_local: http://${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}:${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}@minio:9000
+    command: ['mb', '--ignore-existing', 'local/${S3_BUCKET:-dicom}']
+    restart: 'no'
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
+volumes:
+  minio-data:
+  orthanc-db:
+  orthanc-worklists:

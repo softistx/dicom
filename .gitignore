@@ -1,0 +1,24 @@
+node_modules
+dist
+*.tgz
+*.tsbuildinfo
+logs
+*.log
+coverage
+*.lcov
+.cache
+.temp
+.tmp
+.claude/worktrees
+.DS_Store
+.idea
+.vscode/*
+!.vscode/settings.json
+# environment: a real value never lands in git
+.env
+.env.local
+.env.*.local
+# runner-local registry auth (written at run time, never committed)
+.npmrc
+
+storybook-static

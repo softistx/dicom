@@ -1,0 +1,118 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true,
+		"defaultBranch": "develop"
+	},
+	"files": {
+		"ignoreUnknown": false,
+		"includes": [
+			"**",
+			"!**/dist",
+			"!**/generated",
+			"!!.claude/worktrees",
+			"!orthanc/orthanc.json",
+			"!orthanc/e2e/synthetic.dump",
+			"!orthanc/healthcheck.py",
+			"!orthanc/check-secrets.sh",
+			"!orthanc/Dockerfile",
+			"!.env.example",
+			"!docs/prototype",
+			"!**/storybook-static"
+		]
+	},
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab"
+	},
+	"css": {
+		"parser": { "tailwindDirectives": true }
+	},
+	"markdown": {
+		"formatter": {
+			"enabled": false
+		}
+	},
+	"yaml": {
+		"formatter": {
+			"enabled": false
+		}
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"suspicious": {
+				"noArrayIndexKey": "off",
+				"useAdjacentOverloadSignatures": "off"
+			},
+			"complexity": {
+				"noArguments": "off",
+				"useLiteralKeys": "off"
+			},
+			"style": {
+				"useNamingConvention": {
+					"level": "error",
+					"options": {
+						"strictCase": false,
+						"conventions": [
+							{
+								"selector": {
+									"kind": "typeProperty"
+								},
+								"formats": ["camelCase"]
+							},
+							{
+								"selector": {
+									"kind": "typeMethod"
+								},
+								"formats": ["camelCase"]
+							},
+							{
+								"selector": {
+									"kind": "classProperty"
+								},
+								"formats": ["camelCase"]
+							},
+							{
+								"selector": {
+									"kind": "classMethod"
+								},
+								"formats": ["camelCase"]
+							}
+						]
+					}
+				}
+			}
+		}
+	},
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "single"
+		}
+	},
+	"assist": {
+		"enabled": true,
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": [
+				"apps/dicom-server/src/config.ts",
+				"apps/dicom-server/src/*.spec.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"useNamingConvention": "off"
+					}
+				}
+			}
+		}
+	]
+}

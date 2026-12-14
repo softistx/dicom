@@ -1,0 +1,9 @@
+# Bun is the package manager here, so registry configuration lives in bunfig,
+# not in a .npmrc (CI's setup action writes a runner-local .npmrc for the
+# restricted scope only, and removes it right after the install). No token is ever written in this file.
+#
+# The public @softistx packages install from npmjs without a token. The
+# restricted ones (the viewer's peer @softistx/material, from slice 13) need a
+# read token: an org secret in CI, the developer's own ~/.npmrc locally.
+[install.scopes]
+"@softistx" = { url = "https://registry.npmjs.org" }

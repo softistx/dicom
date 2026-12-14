@@ -1,0 +1,40 @@
+name: CI
+
+# ONE light job per pull request into develop: lint, build, type checking and
+# the specs. Browser suites never run here. Under the owner's CI freeze this
+# workflow stays disabled on GitHub; the local green bar is the proof.
+on:
+  pull_request:
+    branches: [develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIBS || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          npm-token: ${{ secrets.NPM_TOKEN }}
+      - name: Lint code
+        run: bunx biome ci
+      - name: Build packages
+        run: bun run build
+      - name: No Font Awesome Pro assets
+        run: bun run verify:no-pro-icons
+      - name: Type checking
+        run: bun run typecheck
+      - name: Run tests
+        run: bun run test
+      - name: Publish dry run
+        run: bun run publish:dry-run

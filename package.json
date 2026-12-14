@@ -1,0 +1,41 @@
+{
+	"name": "dicom",
+	"private": true,
+	"type": "module",
+	"workspaces": [
+		"apps/*",
+		"packages/*"
+	],
+	"scripts": {
+		"build": "bun run --filter './packages/*' --filter './apps/*' build",
+		"typecheck": "bun run typecheck:scripts && bun run --filter './packages/*' --filter './apps/*' typecheck",
+		"typecheck:scripts": "bun check -p scripts/tsconfig.json && bun check -p orthanc/e2e/tsconfig.json",
+		"test": "bun run --filter './packages/*' --filter './apps/*' test && bun test ./scripts/",
+		"test:orthanc": "bun test ./orthanc/e2e/orthanc.e2e.spec.ts",
+		"test:gateway": "bun test ./orthanc/e2e/gateway.e2e.spec.ts",
+		"test:import": "bun test ./orthanc/e2e/import.e2e.spec.ts",
+		"test:deploy": "bun test ./orthanc/e2e/deploy.e2e.spec.ts",
+		"fix": "biome check --write",
+		"format": "biome format",
+		"lint": "biome lint",
+		"changeset": "changeset",
+		"changeset:version": "changeset version && bun install --lockfile-only",
+		"changeset:publish": "bun run build && bun run scripts/publish.ts",
+		"verify:no-pro-icons": "bun run scripts/verify-no-pro-icons.ts",
+		"publish:dry-run": "bun run scripts/publish.ts --dry-run",
+		"compose:up": "docker compose up -d --wait",
+		"compose:down": "docker compose down"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.11",
+		"@changesets/changelog-github": "^1.0.1",
+		"@changesets/cli": "^3.2.0",
+		"@types/bun": "^1.4.5",
+		"typescript": "~7.0.2"
+	},
+	"overrides": {
+		"typescript": "~7.0.2",
+		"@uiw/react-color-swatch": "2.10.6"
+	},
+	"packageManager": "bun@1.4.5"
+}

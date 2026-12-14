@@ -1,0 +1,77 @@
+# Importing prior studies from a CD or a zip
+
+A patient brings a CD or a zip of an outside exam. The browser uploads it through your app; `dicom-server` reads it into quarantine, shows what it holds for your identity check, and only then stores the chosen studies in Orthanc under the patient you confirm.
+
+```
+POST /v1/imports            (machine token, dicom:import)  → importId, uploadTicket, limits
+PUT  /v1/imports/{id}/content   (ImportTicket, via your relay, streamed zip)
+GET  /v1/imports/{id}       → status, studies summary, errors, skipped
+POST /v1/imports/{id}/commit    { studyInstanceUids, patient: { id, issuer } }
+DELETE /v1/imports/{id}     abort and remove everything
+```
+
+## Flow
+
+```ts
+// 1. Your API (machine token with dicom:import)
+const start = await fetch(`${dicomServer}/v1/imports`, {
+	method: 'POST',
+	headers: { authorization: `Bearer ${await getMachineToken()}`, 'content-type': 'application/json' },
+	body: JSON.stringify({ organizationId, subject: { kind: 'staff', id: userId } }),
+}).then((r) => r.json()); // { importId, uploadTicket, expiresAt, maxBytes, maxFiles }
+
+// 2. Your BFF relays the browser's upload, streamed (no multipart, no base64, no buffering)
+export async function action({ request, params }: ActionFunctionArgs) {
+	await requireSession(request);
+	return fetch(`${dicomServer}/v1/imports/${params.importId}/content`, {
+		method: 'PUT',
+		headers: { authorization: `ImportTicket ${uploadTicketFor(params.importId)}` },
+		body: request.body,
+		duplex: 'half',
+	});
+}
+
+// 3. Your API polls GET /v1/imports/{id} until status is "parsed", shows `studies`
+//    (what the CD says: dicomPatient, date, modalities, count) for the identity check,
+//    then commits the studies the user confirmed under the patient they chose:
+await fetch(`${dicomServer}/v1/imports/${importId}/commit`, {
+	method: 'POST',
+	headers: { authorization: `Bearer ${await getMachineToken()}`, 'content-type': 'application/json' },
+	body: JSON.stringify({ studyInstanceUids, patient: { id: 'P-1', issuer: 'hospital' } }),
+});
+```
+
+The upload ticket (`<importId>.<secret>`) is valid for one upload and `IMPORT_TICKET_TTL_SECONDS` (default 1 h). A wrong or missing ticket and an unknown import answer the same `401 import.ticket`, so a caller learns nothing about which imports exist.
+
+## What commit does
+
+- Rewrites the patient tags to the identity you give; the originals are kept in the Original Attributes Sequence.
+- Remaps a study UID that Orthanc already holds for another patient id. Orthanc keys a study by patient id and UID, but the gateway and the transcoder find a study by its UID alone, so two patients must not share one. The commit generates a new Study UID, new Series UIDs and new SOP Instance UIDs under `DICOM_UID_ROOT`, consistent across the import and the same on a retry; the originals go in the Original Attributes Sequence. The answer, the status and the event carry the new `studyInstanceUid`, and the answer and status add `originalStudyInstanceUid`.
+- Marks each study as importing in Redis (a 30-minute TTL, twice the commit timeout) before its first instance is posted, so the modality-side follower does not announce a half-stored study as `source: "modality"`. Each posted instance refreshes it. The commit clears the mark after its own event, and on failure (a study left half stored by a failed commit is then announced as a modality study once Orthanc finds it stable; send the commit again to finish it).
+- Rewrites only the study's own UIDs. References to the remapped UIDs inside sequences (referenced series or instances, source images, SR, SEG or RT links) keep the original values.
+- Stores the chosen studies in Orthanc, and emits `dicom-study-received` with `source: "import"` and the `importId` ([events guide](./events.md)). The answer is `{ studies: [{ studyInstanceUid, instanceCount, event: "emitted" | "unchanged" }] }`.
+- Discards what was not chosen. A commit that failed part-way can be sent again; a committed import answers the same result.
+- An import not committed is purged `IMPORT_RETENTION_SECONDS` (24 h) after its creation, whatever its state.
+
+## Limits and what is skipped
+
+Caps apply to the unpacked content and are enforced while streaming, so a zip bomb or a lying header stops at the cap: 4 GiB (`IMPORT_MAX_BYTES`), 50 000 files (`IMPORT_MAX_FILES`), 256 MiB per instance (`IMPORT_MAX_INSTANCE_BYTES`). `skipped` counts what was left out: `directory`, `symlink`, `unsafeName`, `encrypted`, `oversized`, `notDicom`, `dicomdir`, `unsupported`, `duplicate`, `corrupt`. A study whose instances name more than one patient id is listed in `errors` as `import.patient-mismatch` and cannot be chosen.
+
+The upload is spooled to the folder `IMPORT_TMP_DIR`. The compose kit gives it its own volume (`dicom-import`, mounted at `/import`); never point it at a memory-backed folder, since a 4 GiB archive would count against the container's memory limit.
+
+## Errors
+
+| Status | Code | Meaning |
+|---|---|---|
+| 400 | `import.request` | the body is not valid |
+| 401 | `import.ticket`, `import.ticket-expired` | the upload ticket is wrong, missing or expired (or the import is unknown to the caller) |
+| 404 | `import.not-found` | no such import |
+| 409 | `import.state` | the import is not in a state that allows this (for example a commit before `parsed`) |
+| 409 | `import.busy` | the import is being committed; retry later |
+| 409 | `import.aborted` | the import was aborted |
+| 413 | `import.too-large` | the archive passed `maxBytes` |
+| 422 | `import.unreadable` | not a readable archive of DICOM files |
+| 422 | `import.unknown-study` | a chosen study UID is not in the import |
+| 422 | `import.patient-mismatch` | a chosen study names several patient ids |
+| 502 | `import.upstream` | Orthanc did not take the studies; send the commit again |
+| 503 | `import.unavailable` | the import could not be stored; try again |

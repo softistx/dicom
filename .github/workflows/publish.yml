@@ -1,0 +1,65 @@
+name: Publish
+
+# Every public @softistx/dicom package publishes to registry.npmjs.org, and
+# nowhere else, from a tag. Versions are made locally
+# (`bun run changeset:version`, merged as a "Version packages" PR). The release
+# owner then tags from an up-to-date `develop` (`bunx changeset tag &&
+# git push --follow-tags`): a tag `v*` or `<pkg>@<x.y.z>` publishes every public
+# package whose version is not on npm yet. GitHub creates no push event when
+# more than three tags are pushed at once, so then run
+# `gh workflow run publish.yml --ref develop` (idempotent, and the sha
+# concurrency group dedupes it with any tag-triggered run). CI never tags. Several tags of one
+# commit share the sha concurrency group, so the commit publishes once.
+# scripts/publish.ts skips versions already on npmjs, so a re-run resumes.
+on:
+  push:
+    tags: ["v*", "**@*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check what would publish and publish nothing
+        type: boolean
+        default: false
+
+concurrency:
+  group: publish-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish
+    # The runner comes from the org variable CI_RUNNER_LIBS.
+    runs-on: ${{ fromJSON(vars.CI_RUNNER_LIBS || '"ubuntu-latest"') }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Only a commit already on develop publishes (a tag on a branch that was
+      # never reviewed must not reach npm).
+      - name: Require the commit on develop
+        run: |
+          git fetch origin develop
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/develop
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          npm-token: ${{ secrets.NPM_TOKEN }}
+      - name: Build packages
+        run: bun run build
+      - name: No Font Awesome Pro assets
+        run: bun run verify:no-pro-icons
+      - name: Dry run
+        run: bun run publish:dry-run
+      # `scripts/publish.ts` hands `bun publish` a throwaway bunfig holding
+      # $NPM_TOKEN (the softistx org secret; no `environment:`).
+      - name: Publish to npmjs
+        run: bun run scripts/publish.ts ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

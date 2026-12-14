@@ -1,0 +1,23 @@
+# Added to ../../compose.yaml by orthanc.e2e.spec.ts: a test modality on the
+# stack's network. Orthanc checks the calling host against the IP written in
+# the accepted AE titles (no DNS lookup), so the network has a fixed subnet and
+# the modality a fixed address.
+services:
+  modality:
+    build:
+      context: ./orthanc/e2e
+    command: ['sleep', 'infinity']
+    networks:
+      default:
+        ipv4_address: 10.211.77.10
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.211.77.0/24

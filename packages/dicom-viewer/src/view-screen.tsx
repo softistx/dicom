@@ -1,0 +1,102 @@
+import type { KeyboardEvent, ReactNode, RefObject } from 'react';
+import type { SeriesSummary } from './dicomweb';
+import { ErrorCard } from './error-card';
+import type { FrameState } from './stack';
+import type { ViewerError, ViewerMessages } from './types';
+
+/** A measurement's value, set beside the figure it belongs to. */
+export interface MeasureLabel {
+	id: string;
+	text: string;
+	x: number;
+	y: number;
+}
+
+interface ViewScreenProps {
+	messages: ViewerMessages;
+	canvasRef: RefObject<HTMLDivElement | null>;
+	/** The stack canvas stays mounted but is hidden while the planes show. */
+	hideCanvas?: boolean;
+	label: string;
+	onKeyDown(event: KeyboardEvent<HTMLDivElement>): void;
+	series: SeriesSummary | undefined;
+	frame: FrameState;
+	loading: boolean;
+	error: ViewerError | null;
+	onRetry(): void;
+	readOnly?: boolean;
+	/** The value of each measurement on the image, over the canvas. */
+	labels?: readonly MeasureLabel[];
+	/** The planes of an MPR: they replace the stack and its corner overlays. */
+	planes?: ReactNode;
+}
+
+/** The black screen: the image, its corner overlays, the progress and the error card. */
+export function ViewScreen(props: ViewScreenProps) {
+	const { messages, frame, series, error } = props;
+	return (
+		<div className="dv-screen">
+			<div
+				ref={props.canvasRef}
+				className="dv-canvas"
+				hidden={props.hideCanvas}
+				role="application"
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: the viewport is a focusable application region for keyboard scrolling
+				tabIndex={0}
+				aria-label={props.label}
+				aria-roledescription={messages.viewport}
+				onKeyDown={props.onKeyDown}
+				onContextMenu={(event) => event.preventDefault()}
+			/>
+			{props.planes ? null : (
+				<div className="dv-labels" aria-hidden="true">
+					{props.labels?.map((label) => (
+						<span
+							key={label.id}
+							className="dv-measure-label"
+							style={{ left: label.x, top: label.y }}
+						>
+							{label.text}
+						</span>
+					))}
+				</div>
+			)}
+			{props.planes}
+			{props.readOnly ? (
+				<span className="dv-badge dv-badge--screen">{messages.readOnly}</span>
+			) : null}
+			{props.loading ? (
+				<div
+					className="dv-progress"
+					role="progressbar"
+					aria-label={messages.loading}
+				/>
+			) : null}
+			{frame.refining && !error ? (
+				<span className="dv-refining">{messages.lowQuality}</span>
+			) : null}
+			{props.planes ? null : (
+				<>
+					{series ? (
+						<p className="dv-overlay dv-overlay--tl">
+							{series.description || series.modality}
+						</p>
+					) : null}
+					{frame.count > 0 ? (
+						<p className="dv-overlay dv-overlay--tr">
+							{messages.image} {frame.index + 1} / {frame.count}
+						</p>
+					) : null}
+					{frame.window ? (
+						<p className="dv-overlay dv-overlay--bl">
+							W {frame.window.width} L {frame.window.center}
+						</p>
+					) : null}
+				</>
+			)}
+			{error ? (
+				<ErrorCard error={error} messages={messages} onRetry={props.onRetry} />
+			) : null}
+		</div>
+	);
+}
