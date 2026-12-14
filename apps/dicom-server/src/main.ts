@@ -69,6 +69,7 @@ const app = createApp({
 	verifier,
 	metrics: createMetrics(),
 	tickets: createTicketService({ store: redisTicketStore(redis) }),
+	dicomweb: { orthanc, timeoutMs: 120_000 },
 	healthTimeoutMs: config.healthTimeoutMs,
 	checks: {
 		orthanc: () => orthanc.ping({ timeoutMs: config.healthTimeoutMs }),

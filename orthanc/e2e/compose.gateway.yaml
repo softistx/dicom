@@ -1,0 +1,29 @@
+# Added to ../../compose.yaml by gateway.e2e.spec.ts (its own project and
+# network). Orthanc's REST port and Redis are published on the loopback so the
+# spec can run the gateway in its own process against them; a test modality
+# sends the synthetic studies. Never used outside the e2e.
+services:
+  modality:
+    build:
+      context: ./orthanc/e2e
+    command: ['sleep', 'infinity']
+    networks:
+      default:
+        ipv4_address: 10.211.78.10
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+  orthanc:
+    ports:
+      - '127.0.0.1:18042:8042'
+  redis:
+    ports:
+      - '127.0.0.1:16379:6379'
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.211.78.0/24
