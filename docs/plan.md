@@ -2,7 +2,7 @@
 
 `softistx/dicom` is the house imaging foundation: a hardened Orthanc that receives and stores images, a Bun gateway (`dicom-server`) in front of it, server helpers for the consuming app (`@softistx/dicom`) and a React viewer (`@softistx/dicom-viewer`). The design was agreed with the owner on 2026-12-14; the decisions are in [`decisions-2026-12.md`](./decisions-2026-12.md) (only "Imaging foundation" and "Image path" concern this repository). The first consumer is a clinic app, called "the consuming app" everywhere in this public repository.
 
-The effort runs on the integration branch `feat/v1`: one PR per slice into it, then one PR from it into `develop` (`base:large-feature-branch-workflow`). It is tracked by one GitHub issue listing the slices, and one issue per slice.
+The effort runs on the integration branch `feat/v1`: one PR per slice into it, then one PR from it into `develop` (`base:large-feature-branch-workflow`). It is tracked by issue #1, which lists the slices (#2 to #21, one issue per slice).
 
 ## Decisions
 

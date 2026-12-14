@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`dicom` is the house imaging foundation: a hardened Orthanc image (`orthanc/`), a Bun gateway in front of it (`apps/dicom-server`), server helpers for a consuming app (`@softistx/dicom`) and a React viewer (`@softistx/dicom-viewer`). The plan is [`docs/plan.md`](docs/plan.md), the decisions [`docs/decisions-2026-12.md`](docs/decisions-2026-12.md); the effort runs on the integration branch `feat/v1`.
+`dicom` is the house imaging foundation: a hardened Orthanc image (`orthanc/`), a Bun gateway in front of it (`apps/dicom-server`), server helpers for a consuming app (`@softistx/dicom`) and a React viewer (`@softistx/dicom-viewer`). The plan is [`docs/plan.md`](docs/plan.md), the decisions [`docs/decisions-2026-12.md`](docs/decisions-2026-12.md); the effort is tracked in issue #1 and runs on the integration branch `feat/v1`.
 
 The owner's global rules apply (`~/.claude/CLAUDE.md`: worktrees, integration branches, Conventional Commits, light CI, merges and releases, compose resource limits, in-house packages, the app-to-app rule); this file states only what is this repository's own.
 
