@@ -15,7 +15,11 @@ Orthanc is pinned as `orthancteam/orthanc:26.11.1` at the multi-arch index diges
 | Orthanc builder (the image's startup scripts) | AGPL-3.0 | https://github.com/orthanc-server/orthanc-builder/blob/master/LICENSE.txt | The image's entrypoint; unmodified. |
 | MinIO and its client (Chainguard images, local stack only) | AGPL-3.0 | https://github.com/minio/minio/blob/master/LICENSE | Dev and test object storage, a separate container. |
 | DCMTK (the e2e test modality only) | BSD-3-Clause | https://github.com/DCMTK/dcmtk/blob/master/COPYRIGHT | `storescu` and `dump2dcm` in a test image; nothing ships. |
-| Cornerstone3D (`@cornerstonejs/*`) | MIT | | An npm dependency of the viewer (slice 14). |
+| Cornerstone3D (`@cornerstonejs/core`, `tools`, `dicom-image-loader`, `metadata`) | MIT | | npm dependencies of the viewer (slice 14), loaded lazily. |
+| vtk.js (`@kitware/vtk.js`, via Cornerstone3D) | BSD-3-Clause | | Transitive dependency of Cornerstone3D rendering. |
+| comlink | Apache-2.0 | | Transitive dependency of the Cornerstone3D image loader (web workers). |
+| `events` | MIT | | Dev-only: browser alias for Node `events` in Storybook and the bundle check; consuming apps need it too. |
+| Storybook, Vite, Playwright | MIT / Apache-2.0 | | Dev tools of the viewer package only, never shipped. |
 | OpenJPH (HTJ2K encoder, see below) | BSD-2-Clause | https://github.com/aous72/OpenJPH/blob/master/LICENSE | Built from a pinned tag in `dicom-server`'s image (slice 8). |
 | `@cornerstonejs/codec-openjph` | MIT | | HTJ2K decoding in the viewer (slice 14). |
 | `@softistx/material` | Private | | A peer of the viewer only; its icons are used at runtime and never copied here. |

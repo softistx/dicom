@@ -20,3 +20,5 @@ coverage
 .env.*.local
 # runner-local registry auth (written at run time, never committed)
 .npmrc
+
+storybook-static

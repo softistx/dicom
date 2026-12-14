@@ -17,6 +17,7 @@
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
 		},
+		"./styles.css": "./dist/styles.css",
 		"./package.json": "./package.json"
 	},
 	"repository": {
@@ -29,11 +30,46 @@
 		"access": "restricted"
 	},
 	"scripts": {
-		"build": "bun run ../../build.ts",
+		"build": "bun run ../../build.ts && cp src/styles.css dist/styles.css",
 		"test": "bun test src --pass-with-no-tests",
-		"typecheck": "bun check"
+		"typecheck": "bun check",
+		"storybook": "storybook dev -p 6016 --no-open",
+		"build-storybook": "storybook build -o storybook-static --quiet",
+		"e2e": "bun e2e/run.ts",
+		"bundle-check": "bun e2e/bundle-check.ts"
 	},
 	"devDependencies": {
-		"@types/bun": "^1.4.5"
+		"@cornerstonejs/codec-openjph": "2.4.11",
+		"@softistx/material": "3.435.1",
+		"@storybook/react-vite": "11.0.5",
+		"@types/bun": "^1.4.5",
+		"@types/react": "^19.3.3",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
+		"events": "3.3.0",
+		"playwright-core": "^1.66.0",
+		"react": "^19.3.0",
+		"react-dom": "^19.3.0",
+		"storybook": "11.0.5",
+		"vite": "^8.4.3"
+	},
+	"dependencies": {
+		"@cornerstonejs/core": "5.29.5",
+		"@cornerstonejs/dicom-image-loader": "5.29.5",
+		"@cornerstonejs/metadata": "5.29.5",
+		"@cornerstonejs/tools": "5.29.5"
+	},
+	"sideEffects": [
+		"**/*.css"
+	],
+	"peerDependencies": {
+		"react": "^19.3.0",
+		"react-dom": "^19.3.0",
+		"@softistx/material": ">=3.435.1"
+	},
+	"peerDependenciesMeta": {
+		"@softistx/material": {
+			"optional": true
+		}
 	}
 }
