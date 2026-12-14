@@ -156,14 +156,16 @@ async function contrastOf(page: Page, text: string, scope: string) {
 				x.clearRect(0, 0, 1, 1);
 				x.fillStyle = c;
 				x.fillRect(0, 0, 1, 1);
-				return [...x.getImageData(0, 0, 1, 1).data];
+				return Array.from(x.getImageData(0, 0, 1, 1).data);
 			};
-			const lum = (v: number[]) => {
+			const lum = (v: ArrayLike<number>) => {
 				const f = (n: number) => {
 					const c = n / 255;
 					return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 				};
-				return 0.2126 * f(v[0]) + 0.7152 * f(v[1]) + 0.0722 * f(v[2]);
+				return (
+					0.2126 * f(v[0] ?? 0) + 0.7152 * f(v[1] ?? 0) + 0.0722 * f(v[2] ?? 0)
+				);
 			};
 			const root = document.querySelector(scope);
 			const el = [...(root?.querySelectorAll('*') ?? [])].find(
