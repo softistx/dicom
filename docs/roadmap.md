@@ -1,0 +1,36 @@
+# Roadmap
+
+What a consuming app gets from `softistx/dicom`, in order. No dates. The plan behind it is [`plan.md`](./plan.md).
+
+## Now
+
+- A hardened Orthanc image that receives images from your modalities and stores them in your own S3-compatible bucket, reachable only inside your stack.
+- `dicom-server`, a gateway in front of it: DICOMweb reads gated by short per-study tickets your API issues, audit of every read, `/health` and metrics.
+
+## Next
+
+- A Modality Worklist API, so your devices show the patient and the exam, and accession-number helpers to match the images back to the order.
+- "Images received" events on a Redis queue, with a typed consumer in `@softistx/dicom`.
+- `@softistx/dicom` server helpers: a DICOMweb proxy for your BFF route, ticket signing, worklist publishing.
+- Faster first images: HTJ2K transcoding for progressive display.
+- Import of prior studies from a CD or a zip, with a summary for your identity check before anything is stored.
+- Radiation dose read from RDSR reports and attached to the study.
+- A deploy fragment to add the imaging services to your stack, with resource limits.
+- `@softistx/dicom-viewer`, a lazy-loaded React viewer on Cornerstone3D themed by `@softistx/material`: stack scroll and cine, windowing presets, zoom and pan, measurements, MPR, comparison with priors, key images and a read-only mode.
+
+## Later
+
+- A Claude Code plugin for the packages, once a second app uses them.
+- 3D volume rendering in the viewer.
+- Query and retrieve from an external PACS.
+- A PostgreSQL index for Orthanc for large sites.
+- Study deletion under the consuming app's retention rules.
+
+## Not planned
+
+- Exposing Orthanc's own API, web UI or DICOMweb to a browser.
+- One shared imaging service for several apps: each app runs its own instance.
+
+## Shipped
+
+Nothing yet.
