@@ -83,3 +83,15 @@ Every required variable has a `:?` message naming it; copy `deploy/.env.example`
 ### Imports fail with `import.unavailable` after an upgrade
 
 The `dicom-import` volume must be writable by uid 1000; `worklists-init` fixes it at start. If you mounted your own folder, `chown 1000:1000` it.
+
+### `409 import.busy`
+
+The import is being committed by another call. Wait, then read its status; send the commit again only if the status says it failed. See [import](./import.md).
+
+### `422 import.unknown-study`
+
+A study UID you chose in the commit is not in the import. Read the import status and send UIDs from its `studies` list. See [import](./import.md).
+
+### `422 import.patient-mismatch`
+
+A chosen study names several patient ids on the media, so the commit cannot tell whose study it is. Leave that study out, or fix the media and import it again. See [import](./import.md).
