@@ -1,0 +1,21 @@
+# @softistx/dicom-viewer
+
+## 1.0.0
+
+### Major Changes
+
+- [#46](https://github.com/softistx/dicom/pull/46) [`b7da2de`](https://github.com/softistx/dicom/commit/b7da2de57d07d44a1a12f9c52aad14338b6a7568) Thanks [@SteveGT96](https://github.com/SteveGT96)! - 1.0: the first stable release. A lazy-loaded viewer with stack scroll, cine, windowing, measurements, MPR, prior comparison, key images and a read-only mode. A key image omits `windowCenter` and `windowWidth` when the viewport had no window, instead of reporting 0.
+
+### Minor Changes
+
+- [#46](https://github.com/softistx/dicom/pull/46) [`b7da2de`](https://github.com/softistx/dicom/commit/b7da2de57d07d44a1a12f9c52aad14338b6a7568) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Add the reading tools: cine, CT window presets, zoom and pan, length, angle and ROI measurements reported through `onMeasurementsChange`, an accessible roving toolbar, touch gestures, a read-only mode and a viewport that fills its container. Split the viewer into hooks and components.
+
+- [#46](https://github.com/softistx/dicom/pull/46) [`b7da2de`](https://github.com/softistx/dicom/commit/b7da2de57d07d44a1a12f9c52aad14338b6a7568) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Add the lazy Cornerstone3D viewer foundation: one `DicomViewer` component with a stack viewport, scroll, progressive HTJ2K, ticket renewal on a 401, material theme tokens and a strict-CSP-safe setup.
+
+- [#46](https://github.com/softistx/dicom/pull/46) [`b7da2de`](https://github.com/softistx/dicom/commit/b7da2de57d07d44a1a12f9c52aad14338b6a7568) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Key images and read-only mode. `onKeyImage` now receives the key image's window (`windowCenter`, `windowWidth`) and `image`, a PNG `Blob` of the rendered viewport with its annotations. New `onRequestDownload(studyInstanceUid)` shows a Download action that hands the study to the host, which mints the `download` ticket. `readOnly` hides every editing tool and the key-image star; a read-only badge shows over the image on a phone. `KeyImage` gains required fields, so a host typing its own handler must accept them. New messages: `keyImageFailed`, `download`, `downloadFailed`.
+
+- [#46](https://github.com/softistx/dicom/pull/46) [`b7da2de`](https://github.com/softistx/dicom/commit/b7da2de57d07d44a1a12f9c52aad14338b6a7568) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Add MPR (axial, coronal and sagittal planes with a linked crosshair) for CT and MR volumes, and side-by-side comparison with a prior study with synchronised scroll and windowing. On-image measurement labels and a compact measures list. `@softistx/material` is now a required peer: mount its `NonceProvider` under a strict CSP, and add `@source` for it in your Tailwind 4 stylesheet.
+
+### Patch Changes
+
+- [#46](https://github.com/softistx/dicom/pull/46) [`b7da2de`](https://github.com/softistx/dicom/commit/b7da2de57d07d44a1a12f9c52aad14338b6a7568) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Scaffold the packages: empty shells, nothing to use yet.
