@@ -19,3 +19,7 @@ Credentials come from the environment (a deploy's secret file feeding it); nothi
 ## Test
 
 `bun run test:orthanc` (heavy: builds the image, boots Orthanc and MinIO in the `dicom-e2e` compose project, a few minutes, announce it first) sends a synthetic study by C-STORE from an allowed AE title, checks a foreign AE title and a wrong called AE title are refused, reads the study back over DICOMweb with the REST account, checks the image is in the bucket, and checks 401 without or with wrong or default credentials, no Explorer UI and no published REST port.
+
+## Secret files
+
+The image's entrypoint (`entrypoint-secrets.sh`) reads `ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE` and `S3_SECRET_KEY_FILE` (a Compose or Docker secret) into the variable without the suffix, then starts the bundle's own entrypoint; the file wins. `check-secrets.sh` then validates the values as before. The deploy fragment uses this so no credential is in the environment.

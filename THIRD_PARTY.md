@@ -20,7 +20,7 @@ Orthanc is pinned as `orthancteam/orthanc:26.11.1` at the multi-arch index diges
 | comlink | Apache-2.0 | | Transitive dependency of the Cornerstone3D image loader (web workers). |
 | `events` | MIT | | Dev-only: browser alias for Node `events` in Storybook and the bundle check; consuming apps need it too. |
 | Storybook, Vite, Playwright | MIT / Apache-2.0 | | Dev tools of the viewer package only, never shipped. |
-| OpenJPH (HTJ2K encoder, see below) | BSD-2-Clause | https://github.com/aous72/OpenJPH/blob/master/LICENSE | Built from a pinned tag in `dicom-server`'s image (slice 8). |
+| OpenJPH (HTJ2K encoder, see below) | BSD-2-Clause | https://github.com/aous72/OpenJPH/blob/master/LICENSE | Built from tag 0.33.0 (sha256-checked) in `dicom-server`'s image; its LICENSE is kept at `/usr/share/licenses/openjph/LICENSE`. |
 | `@cornerstonejs/codec-openjph` | MIT | | HTJ2K decoding in the viewer (slice 14). |
 | `@softistx/material` | Private | | A peer of the viewer only; its icons are used at runtime and never copied here. |
 
@@ -28,4 +28,4 @@ The AGPL network clause applies to a modified plugin; none is modified. Our own 
 
 ## HTJ2K encoder
 
-`dicom-server` encodes HTJ2K (transfer syntax `1.2.840.10008.1.2.4.201`) with **OpenJPH** (BSD-2-Clause), its `ojph_compress` built from a pinned release tag (0.33.0 at the time of writing) in the `dicom-server` image and run as a bounded subprocess; the DICOM encapsulation is written by `dicom-server`. It keeps its licence notice in the image. Other encoders considered: Kakadu (commercial, refused), OpenJPEG (no HTJ2K), Orthanc's GDCM (no HTJ2K encoder).
+`dicom-server` encodes HTJ2K (transfer syntax `1.2.840.10008.1.2.4.201`) with **OpenJPH** (BSD-2-Clause), its `ojph_compress` built from a pinned release tag (0.33.0, its tarball checked against a pinned sha256) in the `dicom-server` image and run as a bounded subprocess; the DICOM encapsulation is written by `dicom-server`. It keeps its licence notice in the image. Other encoders considered: Kakadu (commercial, refused), OpenJPEG (no HTJ2K), Orthanc's GDCM (no HTJ2K encoder).

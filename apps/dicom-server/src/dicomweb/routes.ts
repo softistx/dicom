@@ -1,5 +1,6 @@
 import { definePlugin } from '@softistx/alxia';
 import { createLogger } from '@softistx/telemetry';
+import type { Htj2kServer } from '../htj2k/serve';
 import { type OrthancClient, OrthancError } from '../orthanc';
 import type { TicketRecord, TicketService } from '../tickets/tickets';
 import { type AuditSink, logAudit } from './audit';
@@ -13,6 +14,8 @@ export interface DicomwebDeps {
 	readonly audit?: AuditSink;
 	/** Longest wait for Orthanc to start answering (a zip of a large study takes a while). */
 	readonly timeoutMs?: number;
+	/** Serves a stored HTJ2K frame when the client asks for one and the study was transcoded. */
+	readonly htj2k?: Htj2kServer;
 }
 
 const log = createLogger('dicom-server.dicomweb');
@@ -159,25 +162,40 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 					}
 				}
 
+				if (deps.htj2k && target.kind === 'wado' && !headers.range) {
+					const stored = await deps.htj2k.serve({
+						orthancPath: upstreamPath,
+						accept: headers.accept ?? null,
+					});
+					if (stored) {
+						set.headers.set('cache-control', 'private, no-store');
+						set.headers.set('x-content-type-options', 'nosniff');
+						set.headers.set('content-type', stored.contentType);
+						done(200, stored.body.length, 'complete', auditPath);
+						return reply(200, stored.body);
+					}
+				}
+
 				let upstream = await deps.orthanc.stream(upstreamPath, {
 					headers,
 					signal: request.signal,
 					...(timeoutMs ? { timeoutMs } : {}),
 				});
-				// A transfer syntax Orthanc cannot produce (it answers 406, or 500 for HTJ2K):
-				// fall back to what it serves.
+				// A representation Orthanc cannot produce (it answers 406, 400 for an
+				// image/jphc part, or 500 for HTJ2K): fall back to what it serves.
 				if (
-					(upstream.status === 406 || upstream.status === 500) &&
+					(upstream.status === 406 ||
+						upstream.status === 400 ||
+						upstream.status === 500) &&
 					headers.accept?.toLowerCase().includes('transfer-syntax=')
 				) {
 					await upstream.body?.cancel().catch(() => undefined);
 					upstream = await deps.orthanc.stream(upstreamPath, {
 						headers: {
 							...headers,
-							accept: headers.accept.replace(
-								/transfer-syntax=[^;,\s]+/gi,
-								'transfer-syntax=*',
-							),
+							accept: headers.accept
+								.replace(/image\/jphc/gi, 'application/octet-stream')
+								.replace(/transfer-syntax=[^;,\s]+/gi, 'transfer-syntax=*'),
 						},
 						signal: request.signal,
 						...(timeoutMs ? { timeoutMs } : {}),

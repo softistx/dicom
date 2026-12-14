@@ -1,4 +1,11 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import {
+	mkdir,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { createLogger } from '@softistx/telemetry';
 import { z } from 'zod';
@@ -345,4 +352,29 @@ export async function deleteWorklist(
 	} catch (error) {
 		return failure(error);
 	}
+}
+
+/**
+ * Removes the `.<file>.tmp` leftovers of a write the process did not finish
+ * (a crash between the write and the rename). Run once at start, before the
+ * server takes requests, so no writer of this process is mid-write. A missing
+ * folder is not an error. Returns the number of files removed.
+ */
+export async function sweepWorklistTemporaries(
+	directory: string,
+): Promise<number> {
+	let names: string[];
+	try {
+		names = await readdir(directory);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
+		throw error;
+	}
+	const leftovers = names.filter(
+		(name) => name.startsWith('.') && name.endsWith('.tmp'),
+	);
+	await Promise.all(
+		leftovers.map((name) => rm(join(directory, name), { force: true })),
+	);
+	return leftovers.length;
 }

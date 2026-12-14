@@ -73,4 +73,37 @@ describe('worklist settings', () => {
 			/DICOM_UID_ROOT/,
 		);
 	});
+
+	it('bounds the HTJ2K encoder by default', () => {
+		const { htj2k } = loadConfig(valid);
+		expect(htj2k.enabled).toBe(true);
+		expect(htj2k.concurrency).toBe(2);
+		expect(htj2k.frameTimeoutMs).toBe(60_000);
+		expect(htj2k.cpuSeconds).toBe(120);
+		expect(htj2k.memoryMb).toBe(1024);
+		expect(htj2k.nice).toBe(10);
+	});
+
+	it('reads and refuses the HTJ2K variables', () => {
+		const set = loadConfig({
+			...valid,
+			HTJ2K_ENABLED: 'false',
+			HTJ2K_CONCURRENCY: '4',
+			HTJ2K_CPU_SECONDS: '0',
+		});
+		expect(set.htj2k).toMatchObject({
+			enabled: false,
+			concurrency: 4,
+			cpuSeconds: 0,
+		});
+		try {
+			loadConfig({ ...valid, HTJ2K_CONCURRENCY: '0', HTJ2K_NICE: '40' });
+			throw new Error('expected a ConfigError');
+		} catch (error) {
+			expect((error as ConfigError).variables).toEqual([
+				'HTJ2K_CONCURRENCY',
+				'HTJ2K_NICE',
+			]);
+		}
+	});
 });

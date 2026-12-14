@@ -27,7 +27,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 - `POST /v1/tickets` (machine token) `{ organizationId, scope: "view" | "download", studyInstanceUids: string[] (1 to
   10: a study and its priors), subject: { kind: "staff" | "patient", id }, ttlSeconds? (default 300, max 900) }` →
   `{ ticketId, ticket, expiresAt }`. The ticket is opaque, bound to those studies and that scope, never to a user
-  token. `DELETE /v1/tickets/{ticketId}` revokes it.
+  token. `DELETE /v1/tickets/{ticketId}` revokes it (any holder of the `dicom:tickets` scope can revoke any ticket of the instance: one instance per consuming app, see [deploy](./deploy.md)).
 - The consuming app checks the user's rights and writes its own access log before asking for a ticket; dicom-server
   audits each relayed call (ticket id, subject, study, path, bytes) and serves nothing outside the ticket's studies.
 
@@ -63,22 +63,44 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
 
 **RDSR dose event**
 
-- Redis queue `dicom:dose-report`, at least once: `{ eventId, organizationId, studyInstanceUid,
-  accessionNumber | null, modality, ctdiVolMaxMGy | null, dlpTotalMGyCm | null, dapTotalGyCm2 | null,
-  fluoroscopyTimeSeconds | null, irradiationEvents, deviceSerial | null, reportedAt }`, units fixed as named. No RDSR,
-  no event.
+- Redis queue `dicom-dose-report` (hyphen: `@softistx/redis` queue names cannot hold a colon), at least once, emitted
+  with the study's events once it is stable and holds a Radiation Dose SR: `{ eventId, organizationId | null,
+  studyInstanceUid, accessionNumber | null, modality | null, ctdiVolMaxMGy | null, dlpTotalMGyCm | null,
+  dapTotalGyCm2 | null, fluoroscopyTimeSeconds | null, irradiationEvents: [{ uid | null, acquisitionType | null,
+  ctdiVolMGy | null, dlpMGyCm | null, dapGyCm2 | null }], deviceSerial | null, reportedAt }`. Units are fixed as named
+  (mGy, mGy.cm, Gy.cm2, seconds); a value the report does not carry, or carries in a unit that cannot be converted, is
+  null. `eventId` is deterministic (study and report SOP instance), so a re-read of the same report is a no-op; a
+  replaced or added report gives a new event. No RDSR, no event: "no dose data" is the absence of one.
 
 **CD and zip import**
 
-- `POST /v1/imports` (machine token) `{ organizationId, subject }` → `{ importId, uploadTicket, expiresAt }`. The
-  browser uploads through the app's relay to `PUT /v1/imports/{importId}/content` with the upload ticket, streamed,
-  under a size cap the server states.
-- `GET /v1/imports/{importId}` → `{ status: "uploading" | "parsed" | "failed", studies: [{ studyInstanceUid,
-  dicomPatient, studyDate, modalities, description, instanceCount }], errors }`.
+- `POST /v1/imports` (machine token, scope `dicom:import`) `{ organizationId, subject }` → `{ importId, uploadTicket,
+  expiresAt, maxBytes, maxFiles }`. The ticket (`<importId>.<secret>`) is valid for one upload, for `IMPORT_TICKET_TTL_SECONDS`.
+- `PUT /v1/imports/{importId}/content` with `Authorization: ImportTicket <uploadTicket>` and the zip as the body, streamed
+  (no multipart, no base64). The app's relay forwards the browser's body and adds the header. The server stops reading at
+  `maxBytes` (4 GiB by default) and answers `413 import.too-large`; a body that is not a readable archive of DICOM files
+  answers `422 import.unreadable`. A wrong, expired or missing ticket, and an unknown import, all answer the same `401`.
+- `GET /v1/imports/{importId}` → `{ importId, status: "uploading" | "parsed" | "failed", committed, studies:
+  [{ studyInstanceUid, dicomPatient: { id, name, birthDate, sex }, studyDate, modalities, description,
+  instanceCount }], errors, skipped }`. `dicomPatient` is what the CD says, for the app's identity check. `errors`
+  lists `import.patient-mismatch` (a study whose instances name more than one patient id) and, when `failed`, the
+  refusal. `skipped` counts what was left out: `directory`, `symlink`, `unsafeName` (`..`, absolute path, backslash),
+  `encrypted`, `oversized`, `notDicom`, `dicomdir`, `unsupported` (a transfer syntax Orthanc cannot take), `duplicate`
+  and `corrupt` (a bad size or checksum).
 - `POST /v1/imports/{importId}/commit` `{ studyInstanceUids, patient: { id, issuer } }` rewrites the patient tags (the
-  originals kept in Original Attributes Sequence), moves the studies out of quarantine and emits
-  `dicom-study-received` with `source: "import"`. `DELETE /v1/imports/{importId}` aborts; an uncommitted import is
-  purged after 24 h.
+  originals kept in Original Attributes Sequence), stores the chosen studies in Orthanc and emits
+  `dicom-study-received` with `source: "import"` and the `importId`. Answers `{ studies: [{ studyInstanceUid,
+  instanceCount, event: "emitted" | "unchanged" }] }`. Studies not chosen are discarded. A commit that failed part-way
+  can be sent again; a committed import answers the same result.
+- `DELETE /v1/imports/{importId}` aborts and removes every file. An import not committed is purged 24 h after its
+  creation (`IMPORT_RETENTION_SECONDS`), whatever its state.
+- Errors are `{ code, message }`: `import.request`, `import.not-found`, `import.ticket`, `import.ticket-expired`,
+  `import.state`, `import.busy`, `import.aborted`, `import.too-large`, `import.unreadable`, `import.unknown-study`,
+  `import.patient-mismatch` (a chosen study names several patient identifiers),
+  `import.upstream`, `import.unavailable`.
+- Caps: 4 GiB and 50 000 files per archive, 256 MiB per instance (`IMPORT_MAX_BYTES`, `IMPORT_MAX_FILES`,
+  `IMPORT_MAX_INSTANCE_BYTES`). They apply to the unpacked content and are enforced while streaming, so a zip bomb or
+  a lying header stops at the cap.
 
 **Viewer (`@softistx/dicom-viewer`)**
 

@@ -1,6 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: Orthanc's REST JSON names its fields in PascalCase
 import { createLogger } from '@softistx/telemetry';
 import type { OrthancClient } from '../orthanc';
+import type { DoseReports } from './dose-reports';
 import type { OrganizationResolver } from './organization';
 import type { EventsState } from './state';
 import { readStudyDraft, type StudyEvents } from './study-events';
@@ -36,6 +37,8 @@ export interface FollowerOptions {
 	readonly state: EventsState;
 	readonly events: StudyEvents;
 	readonly organizations: OrganizationResolver;
+	/** RDSR dose extraction, run on each stable study (slice 10); none when absent. */
+	readonly doseReports?: DoseReports;
 	/** Changes read per request. */
 	readonly batchSize?: number;
 	/** Wait between two reads when the feed is drained. */
@@ -102,6 +105,7 @@ export function createFollower(options: FollowerOptions): Follower {
 					if (draft) {
 						const result = await options.events.emit(draft, String(change.Seq));
 						if (result === 'emitted') emitted += 1;
+						await options.doseReports?.extract(change.ID, draft);
 					}
 					await options.state.setSince(change.Seq);
 				}

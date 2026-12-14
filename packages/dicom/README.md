@@ -77,6 +77,26 @@ await cancelWorklistItem(server, 'ACC-2026-0001', { organizationId: 'org-1' });
 - An accession number must be a DICOM SH of at most 16 printable ASCII characters (no backslash, no surrounding space); `isAccessionNumber()` and `assertAccessionNumber()` check it, and both functions throw `InvalidAccessionNumberError` before any call.
 - A refusal is a `DicomServerError` with the server's stable `code`, for example `worklist.conflict` (the number belongs to another organisation, or another study UID is given).
 
+## Dose reports
+
+```ts
+import { consumeDoseReport } from '@softistx/dicom';
+
+// `queue` is your @softistx/redis binding of the `dicom-dose-report` queue.
+consumeDoseReport(queue, async (event) => {
+	// event: { eventId, studyInstanceUid, accessionNumber, organizationId | null, modality,
+	//          ctdiVolMaxMGy, dlpTotalMGyCm, dapTotalGyCm2, fluoroscopyTimeSeconds,
+	//          irradiationEvents: [{ uid, acquisitionType, ctdiVolMGy, dlpMGyCm, dapGyCm2 }],
+	//          deviceSerial, reportedAt }
+	await saveDose(event);
+});
+```
+
+- One event per study that holds a Radiation Dose SR, sent after the study's own "images received" event. A study without one has no event: treat the absence as "no dose data".
+- Units are fixed by the names (mGy, mGy.cm, Gy.cm2, seconds); a value the report lacks is `null`. The number of exposures is `irradiationEvents.length`.
+- Delivery is at least once and the `eventId` is stable for one report: deduplicate on it. A replaced or added report gives a new event for the same study.
+- `isDoseReportEvent()` checks a payload; a payload that does not match throws, so the job is retried and then fails visibly.
+
 ## Images received
 
 ```ts
