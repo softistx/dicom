@@ -42,7 +42,7 @@ The viewer then takes `/api/dicom` as its DICOMweb root and sends the ticket you
 
 ## What it refuses
 
-It is not an open proxy. The destination is the configured `baseUrl` plus `/v1/dicomweb/`; the path after `mountPrefix` is read segment by segment (letters, digits, `.`, `_`, `,`, `-` only: no dot segment, no encoded slash or backslash, no empty segment); only `GET` pass (`405` otherwise); a redirect from upstream is never followed. `dicom-server` still checks its own whitelist and the ticket's studies.
+It is not an open proxy. The destination is the configured `baseUrl` plus `/v1/dicomweb/`; the path after `mountPrefix` is read segment by segment (letters, digits, `.`, `_`, `,`, `-` only: no dot segment, no encoded slash or backslash, no empty segment); only `GET` passes (`405` otherwise); a redirect from upstream is never followed. `dicom-server` still checks its own whitelist and the ticket's studies.
 
 The relay never logs and no error holds the ticket. Keep the ticket out of your own access logs too: it travels in a header, never in a URL.
 
