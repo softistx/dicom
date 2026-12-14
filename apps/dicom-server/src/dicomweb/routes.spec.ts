@@ -423,3 +423,30 @@ describe('DICOMweb gateway audit', () => {
 		expect(t.audit).toHaveLength(2);
 	});
 });
+
+describe('DICOMweb gateway hardening', () => {
+	it('answers 502 when Orthanc sends a malformed search body', async () => {
+		const t = build(() => new Response('{not json', { status: 200 }));
+		const { ticket } = await t.issue();
+		const response = await t.get('studies', ticket);
+		expect(response.status).toBe(502);
+		expect(t.audit.at(-1)?.status).toBe(502);
+	});
+
+	it('matches transfer-syntax case-insensitively for the fallback', async () => {
+		const t = build((call) =>
+			call.headers?.accept?.includes('4.201')
+				? new Response('no', { status: 406 })
+				: new Response('frame', { status: 200 }),
+		);
+		const { ticket } = await t.issue();
+		const response = await t.get(frame, ticket, {
+			headers: {
+				accept:
+					'multipart/related; type="application/octet-stream"; Transfer-Syntax=1.2.840.10008.1.2.4.201',
+			},
+		});
+		expect(response.status).toBe(200);
+		expect(t.calls).toHaveLength(2);
+	});
+});

@@ -80,7 +80,13 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 				...(target?.study ? { studyInstanceUid: target.study } : {}),
 			});
 			if (!verification.ok) {
-				log.warn('denied', { code: verification.code });
+				// The id is the part before the dot; the secret is never logged.
+				log.warn('denied', {
+					code: verification.code,
+					ticketId: match[1].split('.')[0]?.slice(0, 40),
+					method: request.method,
+					...(target ? { study: target.study, path: pathOf(target) } : {}),
+				});
 				return fail(verification.status, verification.code);
 			}
 			const record = verification.record;
@@ -160,7 +166,7 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 				// fall back to what it serves.
 				if (
 					(upstream.status === 406 || upstream.status === 500) &&
-					headers.accept?.includes('transfer-syntax=')
+					headers.accept?.toLowerCase().includes('transfer-syntax=')
 				) {
 					await upstream.body?.cancel().catch(() => undefined);
 					upstream = await deps.orthanc.stream(upstreamPath, {
@@ -207,6 +213,11 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 					),
 				);
 			} catch (error) {
+				if (request.signal.aborted) {
+					// The client left: not an Orthanc timeout.
+					done(499, 0, 'aborted', auditPath);
+					return fail(504, 'dicomweb.timeout');
+				}
 				if (error instanceof OrthancError) {
 					done(
 						error.code === 'orthanc.timeout' ? 504 : 502,
@@ -328,6 +339,7 @@ async function searchTicketStudies(ctx: SearchContext) {
 		(uid) => wanted.size === 0 || wanted.has(uid),
 	);
 	const merged: unknown[] = [];
+	let total = 0;
 	for (const study of studies) {
 		const search = new URLSearchParams(query.params);
 		search.set('StudyInstanceUID', study);
@@ -353,8 +365,14 @@ async function searchTicketStudies(ctx: SearchContext) {
 			ctx.done(502, 0);
 			return ctx.fail(502, 'dicomweb.upstream');
 		}
-		const items: unknown = JSON.parse(text);
-		if (!Array.isArray(items)) {
+		let items: unknown;
+		try {
+			items = JSON.parse(text);
+		} catch {
+			items = undefined;
+		}
+		total += text.length;
+		if (!Array.isArray(items) || total > MAX_SEARCH_BYTES) {
 			ctx.done(502, 0);
 			return ctx.fail(502, 'dicomweb.upstream');
 		}
