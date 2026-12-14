@@ -1,0 +1,24 @@
+# Added to deploy/compose.yaml (and compose.local.yaml) by deploy.e2e.spec.ts: a
+# test modality on the modality network (fixed subnet: Orthanc compares the
+# calling IP with the allow-list, it does not resolve names) and on the app
+# network, from where it plays the consuming app calling dicom-server.
+services:
+  modality:
+    build:
+      context: ../orthanc/e2e
+    command: ['sleep', 'infinity']
+    networks:
+      modality:
+        ipv4_address: 10.211.79.10
+      app: {}
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+
+networks:
+  modality:
+    ipam:
+      config:
+        - subnet: 10.211.79.0/24

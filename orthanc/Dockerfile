@@ -16,6 +16,7 @@ ENV DICOM_WEB_PLUGIN_ENABLED=true \
 # The entrypoint substitutes ${VAR} in /etc/orthanc/*.json from the environment.
 COPY orthanc.json /etc/orthanc/orthanc.json
 COPY check-secrets.sh /usr/local/bin/check-secrets.sh
+COPY entrypoint-secrets.sh /usr/local/bin/entrypoint-secrets.sh
 COPY healthcheck.py /usr/local/bin/healthcheck.py
 
 # Index (SQLite) and the worklist database live on this volume; the images
@@ -25,6 +26,10 @@ VOLUME ["/var/lib/orthanc/db", "/var/lib/orthanc/worklists"]
 # Only the DICOM port is meant to be published, to the modalities' network.
 # 8042 (REST, DICOMweb) answers on the stack's internal network only.
 EXPOSE 4242
+
+# NAME_FILE secrets are read into NAME, then the bundle's own entrypoint runs.
+ENTRYPOINT ["/usr/local/bin/entrypoint-secrets.sh"]
+CMD ["/tmp/orthanc.json"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD ["python3", "/usr/local/bin/healthcheck.py"]

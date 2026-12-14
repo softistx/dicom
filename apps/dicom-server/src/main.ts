@@ -24,7 +24,7 @@ import { createTranscoder } from './htj2k/transcode';
 import { createMetrics } from './metrics';
 import { createOrthancClient } from './orthanc';
 import { createTicketService, redisTicketStore } from './tickets/tickets';
-import { createWorklistStore } from './worklist';
+import { createWorklistStore, sweepWorklistTemporaries } from './worklist';
 
 /** The DICOMweb gateway in front of Orthanc (slice 2: its foundation; the routes come with the next slices). */
 
@@ -77,8 +77,11 @@ const verifier = clavix({
 	audience: config.clavix.audience,
 });
 
+// A crash between a worklist write and its rename leaves a `.tmp` file behind.
+const swept = await sweepWorklistTemporaries(config.worklist.directory);
+if (swept > 0) log.info('swept worklist leftovers', { count: swept });
 const metrics = createMetrics();
-const eventsState = redisEventsState(redis);
+const eventsState = redisEventsState(redis, config.eventsRetentionSeconds);
 
 // HTJ2K: frames transcoded in the background into object storage, served in place of the originals when asked.
 const htj2k = config.htj2k.enabled
@@ -144,7 +147,7 @@ const studyEvents = createFollower({
 	doseReports: createDoseReports({
 		orthanc,
 		queue: bindDoseReportQueue(redis),
-		state: redisDoseState(redis),
+		state: redisDoseState(redis, config.eventsRetentionSeconds),
 	}),
 	organizations: createOrganizationResolver({
 		worklistDirectory: config.worklist.directory,

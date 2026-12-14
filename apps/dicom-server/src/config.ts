@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { DEFAULT_UID_ROOT, isUidRoot } from './uid';
 
@@ -61,6 +62,8 @@ const shape = z.object({
 		}),
 	/** Wait between two reads of Orthanc's change feed. */
 	EVENTS_POLL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
+	/** How long the "last emitted" markers of the event follower are kept (days). */
+	EVENTS_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
 	/** Transcode stable studies to HTJ2K for the viewer; off serves every frame as stored. */
 	HTJ2K_ENABLED: z
 		.enum(['true', 'false'])
@@ -116,6 +119,7 @@ export interface Config {
 	readonly worklist: { readonly directory: string; readonly uidRoot: string };
 	readonly aeOrganizations: Readonly<Record<string, string>>;
 	readonly eventsPollMs: number;
+	readonly eventsRetentionSeconds: number;
 	readonly htj2k: {
 		readonly enabled: boolean;
 		readonly compressBin: string;
@@ -143,18 +147,46 @@ export class ConfigError extends Error {
 
 type Source = Readonly<Record<string, string | undefined>>;
 
-export function loadConfig(source: Source = process.env): Config {
+/**
+ * Secrets that may come from a file: `NAME_FILE` names a file (a Docker or
+ * Compose secret, `/run/secrets/...`) whose content, without its trailing
+ * newline, is the value. The file wins over `NAME`.
+ */
+const FILE_SECRETS = [
+	'ORTHANC_REST_PASSWORD',
+	'S3_ACCESS_KEY',
+	'S3_SECRET_KEY',
+] as const;
+
+export function loadConfig(
+	source: Source = process.env,
+	readSecret: (path: string) => string = (path) => readFileSync(path, 'utf8'),
+): Config {
 	// An empty variable counts as unset.
-	const cleaned = Object.fromEntries(
+	const cleaned: Record<string, string> = Object.fromEntries(
 		Object.entries(source).filter(
-			([, value]) => value !== undefined && value !== '',
+			(entry): entry is [string, string] =>
+				entry[1] !== undefined && entry[1] !== '',
 		),
 	);
+	const unreadable: string[] = [];
+	for (const name of FILE_SECRETS) {
+		const path = cleaned[`${name}_FILE`];
+		if (path === undefined) continue;
+		try {
+			cleaned[name] = readSecret(path).replace(/\r?\n$/, '');
+		} catch {
+			unreadable.push(`${name}_FILE`);
+		}
+	}
 	const parsed = shape.safeParse(cleaned);
-	if (!parsed.success) {
-		const names = new Set(
-			parsed.error.issues.map((issue) => String(issue.path[0])),
-		);
+	if (!parsed.success || unreadable.length > 0) {
+		const names = new Set([
+			...unreadable,
+			...(parsed.success
+				? []
+				: parsed.error.issues.map((issue) => String(issue.path[0]))),
+		]);
 		throw new ConfigError([...names].sort());
 	}
 	const env = parsed.data;
@@ -179,6 +211,7 @@ export function loadConfig(source: Source = process.env): Config {
 		worklist: { directory: env.WORKLIST_DIR, uidRoot: env.DICOM_UID_ROOT },
 		aeOrganizations: env.AE_ORGANIZATIONS,
 		eventsPollMs: env.EVENTS_POLL_MS,
+		eventsRetentionSeconds: env.EVENTS_RETENTION_DAYS * 24 * 3600,
 		htj2k: {
 			enabled: env.HTJ2K_ENABLED,
 			compressBin: env.HTJ2K_COMPRESS_BIN,
