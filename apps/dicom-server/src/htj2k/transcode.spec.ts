@@ -30,12 +30,16 @@ interface Instance {
 	pixels?: Uint8Array;
 }
 
-function fakeOrthanc(instances: Instance[], found = true) {
+function fakeOrthanc(instances: Instance[], found: boolean | number = true) {
 	const requests: string[] = [];
 	return {
 		requests,
 		async lookup() {
-			return found ? [{ ID: ORTHANC_STUDY, Type: 'Study' }] : [];
+			const holders = found === true ? 1 : found === false ? 0 : found;
+			return Array.from({ length: holders }, (_, index) => ({
+				ID: `${index.toString(16).padStart(8, '0')}${ORTHANC_STUDY.slice(8)}`,
+				Type: 'Study',
+			}));
 		},
 		async getJson<T>(path: string): Promise<T> {
 			requests.push(path);
@@ -218,6 +222,21 @@ describe('transcodeStudy', () => {
 		expect(
 			Object.keys((await readManifest(store, STUDY))?.instances ?? {}),
 		).toEqual(['1.2.3.1.1']);
+	});
+
+	it('answers study.ambiguous and encodes nothing when two patients hold the UID', async () => {
+		const store = memoryObjects();
+		const calls: number[] = [];
+		const orthanc = fakeOrthanc([{ id: id(1), tags: tagsOf('1.2.3.1.1') }], 2);
+		const result = await createTranscoder({
+			orthanc,
+			store,
+			encoder: okEncoder(calls),
+			concurrency: 1,
+		}).transcodeStudy(STUDY);
+		expect(result).toEqual({ status: 'ambiguous', code: 'study.ambiguous' });
+		expect(calls).toEqual([]);
+		expect(await readManifest(store, STUDY)).toBeUndefined();
 	});
 
 	it('ends quietly when the study is gone, and rethrows an abort', async () => {

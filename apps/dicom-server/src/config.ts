@@ -154,6 +154,7 @@ export interface Config {
 		readonly maxInstanceBytes: number;
 		readonly ticketTtlSeconds: number;
 		readonly retentionSeconds: number;
+		readonly uidRoot: string;
 		readonly sweepMs: number;
 	};
 	readonly eventsPollMs: number;
@@ -255,6 +256,7 @@ export function loadConfig(
 			maxInstanceBytes: env.IMPORT_MAX_INSTANCE_BYTES,
 			ticketTtlSeconds: env.IMPORT_TICKET_TTL_SECONDS,
 			retentionSeconds: env.IMPORT_RETENTION_SECONDS,
+			uidRoot: env.DICOM_UID_ROOT,
 			sweepMs: env.IMPORT_SWEEP_MS,
 		},
 		eventsPollMs: env.EVENTS_POLL_MS,

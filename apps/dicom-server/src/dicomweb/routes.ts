@@ -1,7 +1,11 @@
 import { definePlugin } from '@softistx/alxia';
 import { createLogger } from '@softistx/telemetry';
 import type { Htj2kServer } from '../htj2k/serve';
-import { type OrthancClient, OrthancError } from '../orthanc';
+import {
+	type OrthancClient,
+	OrthancError,
+	type OrthancLookupHit,
+} from '../orthanc';
 import type { TicketRecord, TicketService } from '../tickets/tickets';
 import { type AuditSink, logAudit } from './audit';
 import { rewriteLinks } from './links';
@@ -41,9 +45,10 @@ const messages = {
 	'dicomweb.upstream': 'The imaging store did not answer correctly.',
 	'dicomweb.timeout': 'The imaging store did not answer in time.',
 	'study.not-found': 'No such study.',
+	'study.ambiguous': 'More than one study holds this UID; it cannot be served.',
 } as const;
 type Code = keyof typeof messages;
-type ErrorStatus = 400 | 401 | 403 | 404 | 405 | 406 | 416 | 502 | 504;
+type ErrorStatus = 400 | 401 | 403 | 404 | 405 | 406 | 409 | 416 | 502 | 504;
 
 const SCHEME = /^DicomTicket[ ]+([A-Za-z0-9._~-]{1,256})$/i;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: header values never carry them
@@ -61,6 +66,7 @@ const PASSED = [
 export const dicomwebRoutes = (deps: DicomwebDeps) => {
 	const audit = deps.audit ?? logAudit;
 	const timeoutMs = deps.timeoutMs;
+	const studies = studyLookup(deps.orthanc, timeoutMs);
 
 	return definePlugin()((app) =>
 		app.all('/*', async ({ request, reply, set }) => {
@@ -122,9 +128,18 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 			const auditPath = pathOf(target);
 
 			try {
+				// Orthanc keys a study by (PatientID, UID): more than one holder is never served.
+				if (target.study !== undefined) {
+					const found = await studies(target.study);
+					if (found.length > 1) {
+						done(409, 0, 'error', auditPath);
+						return fail(409, 'study.ambiguous');
+					}
+				}
 				if (target.kind === 'qido' && target.study === undefined)
 					return await searchTicketStudies({
 						deps,
+						studies,
 						timeoutMs,
 						record,
 						target,
@@ -137,10 +152,7 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 
 				let upstreamPath: string;
 				if (target.kind === 'archive') {
-					const matches = await deps.orthanc.lookup(target.study, {
-						...(timeoutMs ? { timeoutMs } : {}),
-					});
-					const hit = matches.find((entry) => entry.Type === 'Study');
+					const hit = (await studies(target.study))[0];
 					if (!hit || !/^[0-9a-f-]{20,64}$/.test(hit.ID))
 						return fail(404, 'study.not-found');
 					upstreamPath = `/studies/${hit.ID}/media`;
@@ -287,6 +299,36 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 	);
 };
 
+/**
+ * The Study hits Orthanc holds for a UID, remembered for a few seconds so that
+ * a viewer's burst of frame requests costs one lookup, not one each.
+ */
+function studyLookup(
+	orthanc: Pick<OrthancClient, 'lookup'>,
+	timeoutMs: number | undefined,
+) {
+	const TtlMs = 5000;
+	const MaxEntries = 1000;
+	const cache = new Map<
+		string,
+		{ readonly until: number; readonly hits: readonly OrthancLookupHit[] }
+	>();
+	return async (uid: string): Promise<readonly OrthancLookupHit[]> => {
+		const now = Date.now();
+		const cached = cache.get(uid);
+		if (cached && cached.until > now) return cached.hits;
+		const hits = (
+			await orthanc.lookup(uid, { ...(timeoutMs ? { timeoutMs } : {}) })
+		).filter((entry) => entry.Type === 'Study');
+		// An empty answer is never kept: a study stored a moment later must be found.
+		if (hits.length > 0) {
+			if (cache.size >= MaxEntries) cache.clear();
+			cache.set(uid, { until: now + TtlMs, hits });
+		}
+		return hits;
+	};
+}
+
 /** Targets whose JSON answer holds retrieve links: searches and metadata. */
 function carriesLinks(target: Target): boolean {
 	return (
@@ -373,6 +415,7 @@ export function metered(
 
 interface SearchContext {
 	readonly deps: DicomwebDeps;
+	readonly studies: (uid: string) => Promise<readonly OrthancLookupHit[]>;
 	readonly timeoutMs: number | undefined;
 	readonly record: TicketRecord;
 	readonly target: Extract<Target, { kind: 'qido' }>;
@@ -401,6 +444,10 @@ async function searchTicketStudies(ctx: SearchContext) {
 	const merged: unknown[] = [];
 	let total = 0;
 	for (const study of studies) {
+		if ((await ctx.studies(study)).length > 1) {
+			ctx.done(409, 0);
+			return ctx.fail(409, 'study.ambiguous');
+		}
 		const search = new URLSearchParams(query.params);
 		search.set('StudyInstanceUID', study);
 		const upstream = await deps.orthanc.stream(

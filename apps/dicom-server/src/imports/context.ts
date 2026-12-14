@@ -1,3 +1,4 @@
+import type { EventsState } from '../events/state';
 import type { StudyEvents } from '../events/study-events';
 import type { OrthancClient } from '../orthanc';
 import type { Quarantine } from './archive';
@@ -12,14 +13,18 @@ export interface ImportSettings {
 	readonly ticketTtlSeconds: number;
 	/** An import that is not committed is purged this long after its creation. */
 	readonly retentionSeconds: number;
+	/** The instance's UID root, for the new UIDs of a study that collides with another patient's. */
+	readonly uidRoot: string;
 }
 
 export interface ImportContext {
 	readonly store: ImportStore;
 	readonly locker: ImportLocker;
 	readonly quarantine: Quarantine;
-	readonly orthanc: Pick<OrthancClient, 'postInstance'>;
+	readonly orthanc: Pick<OrthancClient, 'postInstance' | 'lookup' | 'getJson'>;
 	readonly events: StudyEvents;
+	/** The "importing" marks the events follower honours. */
+	readonly marks: Pick<EventsState, 'markImporting' | 'clearImporting'>;
 	readonly settings: ImportSettings;
 	readonly now: () => number;
 	/** The uploads running in this process, so an abort stops them. */
@@ -68,11 +73,29 @@ export function describe(record: ImportRecord) {
 			: record.phase === 'failed'
 				? 'failed'
 				: 'parsed';
+	// A remapped study shows the UID it was stored under, and the one it came with.
+	const remapped = new Map(
+		(record.result?.studies ?? []).flatMap((one) =>
+			one.originalStudyInstanceUid
+				? [[one.originalStudyInstanceUid, one.studyInstanceUid] as const]
+				: [],
+		),
+	);
+	const studies = record.studies.map((one) => {
+		const stored = remapped.get(one.studyInstanceUid);
+		return stored
+			? {
+					...one,
+					studyInstanceUid: stored,
+					originalStudyInstanceUid: one.studyInstanceUid,
+				}
+			: one;
+	});
 	return {
 		importId: record.importId,
 		status,
 		committed: record.phase === 'committed',
-		studies: record.studies,
+		studies,
 		errors: record.errors,
 		skipped: record.skipped,
 	};

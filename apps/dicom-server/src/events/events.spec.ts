@@ -142,6 +142,21 @@ function setup(
 const stable = (Seq: number) => ({ Seq, ChangeType: 'StableStudy', ID: 's1' });
 
 describe('study events', () => {
+	it('skips a stable study whose import commit is still running', async () => {
+		await withWorklist({}, async (dir) => {
+			const orthanc = fakeOrthanc(
+				{ s1: { accession: 'ACC-1', instances: 2, ae: 'CT1' } },
+				[stable(1)],
+			);
+			const { follower, state, queue } = setup(dir, orthanc);
+			await state.markImporting(UID, 60);
+			expect(await follower.runOnce()).toBe(0);
+			expect(queue.jobs.size).toBe(0);
+			await state.clearImporting(UID);
+			expect(await state.isImporting(UID)).toBe(false);
+		});
+	});
+
 	it('emits the contract payload for a stable study', async () => {
 		await withWorklist({}, async (dir) => {
 			const orthanc = fakeOrthanc(

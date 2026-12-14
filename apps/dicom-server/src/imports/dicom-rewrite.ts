@@ -5,7 +5,10 @@ import { DicomError, readFileMeta, readTopLevel } from './dicom-read';
  * (0010,0020) and Issuer of Patient ID (0010,0021) take the consuming app's
  * values, and the values they replace are kept in an item of the Original
  * Attributes Sequence (0400,0561), as DICOM PS3.3 C.12.1.1.9 asks of a system
- * that coerces attributes. Nothing else of the dataset changes: the bytes before
+ * that coerces attributes. When `remap` is given (a study whose UID another
+ * patient already holds in Orthanc) the Study, Series and SOP Instance UIDs, and
+ * the SOP UID of the file meta, take new values and the old ones join the
+ * original attributes too. Nothing else of the dataset changes: the bytes before
  * the first edit, between edits and after the last (the pixel data included) are
  * copied as they are.
  */
@@ -24,6 +27,11 @@ const SOURCE_OF_VALUES = 'CD or zip import';
 const ORIGINAL_ATTRIBUTES = 0x04000561;
 const PATIENT_ID = 0x00100020;
 const ISSUER = 0x00100021;
+const SOP_INSTANCE_UID = 0x00080018;
+const STUDY_INSTANCE_UID = 0x0020000d;
+const SERIES_INSTANCE_UID = 0x0020000e;
+const META_GROUP_LENGTH = 0x00020000;
+const META_SOP_INSTANCE_UID = 0x00020003;
 
 const tagOf = (group: number, element: number) =>
 	((group << 16) | element) >>> 0;
@@ -38,12 +46,13 @@ function u32(n: number): number[] {
 }
 const tagBytes = (tag: number) => [...u16(tag >>> 16), ...u16(tag & 0xffff)];
 
-function pad(value: string): Uint8Array {
+/** Pads to an even length: a space, or a NUL for a UID. */
+function pad(value: string, filler = 0x20): Uint8Array {
 	const bytes = encoder.encode(value);
 	if (bytes.length % 2 === 0) return bytes;
 	const padded = new Uint8Array(bytes.length + 1);
 	padded.set(bytes);
-	padded[bytes.length] = 0x20;
+	padded[bytes.length] = filler;
 	return padded;
 }
 
@@ -64,7 +73,7 @@ function textElement(
 	value: string,
 	implicit: boolean,
 ): Uint8Array {
-	const body = pad(value);
+	const body = pad(value, vr === 'UI' ? 0 : 0x20);
 	return implicit
 		? concat([Uint8Array.from([...tagBytes(tag), ...u32(body.length)]), body])
 		: concat([
@@ -100,6 +109,13 @@ function dicomDateTime(now: Date): string {
 	return `${p(now.getUTCFullYear(), 4)}${p(now.getUTCMonth() + 1)}${p(now.getUTCDate())}${p(now.getUTCHours())}${p(now.getUTCMinutes())}${p(now.getUTCSeconds())}`;
 }
 
+/** The new UIDs of one instance when its study is remapped (docs/import.md). */
+export interface UidRemap {
+	readonly study: string;
+	readonly series: string;
+	readonly sop: string;
+}
+
 interface Edit {
 	readonly start: number;
 	readonly end: number;
@@ -108,10 +124,65 @@ interface Edit {
 	readonly order: number;
 }
 
+const LONG_FORM = new Set([
+	'OB',
+	'OD',
+	'OF',
+	'OL',
+	'OW',
+	'SQ',
+	'UC',
+	'UN',
+	'UR',
+	'UT',
+]);
+
+/**
+ * The edits that give an instance a new SOP Instance UID in its file meta
+ * (0002,0003) and keep the group length (0002,0000) true. The file meta is
+ * always explicit VR little endian.
+ */
+function metaSopEdits(bytes: Uint8Array, sop: string): Edit[] {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const edits: Edit[] = [];
+	let pos = 132;
+	let lengthAt: number | undefined;
+	let delta = 0;
+	while (pos + 8 <= bytes.length && view.getUint16(pos, true) === 0x0002) {
+		const tag = tagOf(view.getUint16(pos, true), view.getUint16(pos + 2, true));
+		const vr = String.fromCharCode(bytes[pos + 4] ?? 0, bytes[pos + 5] ?? 0);
+		const long = LONG_FORM.has(vr);
+		const length = long
+			? view.getUint32(pos + 8, true)
+			: view.getUint16(pos + 6, true);
+		const end = pos + (long ? 12 : 8) + length;
+		if (end > bytes.length) throw new DicomError('truncated');
+		if (tag === META_GROUP_LENGTH) lengthAt = pos + 8;
+		if (tag === META_SOP_INSTANCE_UID) {
+			const element = textElement(tag, 'UI', sop, false);
+			delta = element.length - (end - pos);
+			edits.push({ start: pos, end, bytes: element, order: tag });
+		}
+		pos = end;
+	}
+	if (edits.length === 0) throw new DicomError('no media storage instance uid');
+	if (lengthAt !== undefined && delta !== 0) {
+		const groupLength = view.getUint32(lengthAt, true) + delta;
+		edits.push({
+			start: lengthAt,
+			end: lengthAt + 4,
+			bytes: Uint8Array.from(u32(groupLength)),
+			order: META_GROUP_LENGTH,
+		});
+	}
+	return edits;
+}
+
 export function rewritePatient(
 	bytes: Uint8Array,
 	patient: PatientIdentity,
 	now: Date,
+	remap?: UidRemap,
 ): Uint8Array {
 	if (!PATIENT_TEXT.test(patient.id))
 		throw new DicomError('the patient id is not valid');
@@ -133,11 +204,30 @@ export function rewritePatient(
 		elements.find((one) => tagOf(one.group, one.element) > tag)?.headerStart ??
 		stopPos;
 
+	const sopElement = remap ? at(SOP_INSTANCE_UID) : undefined;
+	const studyElement = remap ? at(STUDY_INSTANCE_UID) : undefined;
+	const seriesElement = remap ? at(SERIES_INSTANCE_UID) : undefined;
 	const pid = at(PATIENT_ID);
 	const old = at(ISSUER);
 	const existing = at(ORIGINAL_ATTRIBUTES);
 	const edits: Edit[] = [];
 
+	if (remap) {
+		if (!sopElement || !studyElement || !seriesElement)
+			throw new DicomError('the instance has no study, series or SOP UID');
+		for (const [one, tag, value] of [
+			[sopElement, SOP_INSTANCE_UID, remap.sop],
+			[studyElement, STUDY_INSTANCE_UID, remap.study],
+			[seriesElement, SERIES_INSTANCE_UID, remap.series],
+		] as const)
+			edits.push({
+				start: one.headerStart,
+				end: one.end,
+				bytes: textElement(tag, 'UI', value, implicit),
+				order: tag,
+			});
+		edits.push(...metaSopEdits(bytes, remap.sop));
+	}
 	edits.push({
 		start: pid?.headerStart ?? firstAfter(PATIENT_ID),
 		end: pid?.end ?? firstAfter(PATIENT_ID),
@@ -155,7 +245,7 @@ export function rewritePatient(
 
 	// The values replaced, verbatim, in the item's Modified Attributes Sequence.
 	const originals = concat(
-		[pid, old].flatMap((one) =>
+		[sopElement, pid, old, studyElement, seriesElement].flatMap((one) =>
 			one ? [bytes.subarray(one.headerStart, one.end)] : [],
 		),
 	);

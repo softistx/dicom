@@ -25,3 +25,22 @@ export function generateStudyUid(root: string = DEFAULT_UID_ROOT): string {
 	const random = BigInt(`0x${Buffer.from(bytes).toString('hex')}`).toString();
 	return `${root}.${random}`.slice(0, 64).replace(/\.$/, '');
 }
+
+/**
+ * A UID derived from an original one, stable for the same `seed` (an import
+ * id): a retried commit gives every instance the same new UIDs, and the series
+ * and instances of one study keep their relations.
+ */
+export function deriveUid(
+	root: string,
+	seed: string,
+	kind: 'study' | 'series' | 'sop',
+	original: string,
+): string {
+	const digest = new Bun.CryptoHasher('sha256')
+		.update(`${seed}|${kind}|${original}`)
+		.digest('hex')
+		.slice(0, 24);
+	const number = BigInt(`0x${digest}`).toString();
+	return `${root}.${number}`.slice(0, 64).replace(/\.$/, '');
+}
