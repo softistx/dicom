@@ -57,11 +57,11 @@ export const HostReceivesKeyImages: Story = {
 		return (
 			<div
 				style={{
-					height: '100dvh',
+					minHeight: '100dvh',
 					padding: '0.75rem',
 					boxSizing: 'border-box',
 					display: 'grid',
-					gridTemplateRows: 'minmax(0, 1fr) auto',
+					gridTemplateRows: '46rem auto',
 					gap: '0.5rem',
 				}}
 			>

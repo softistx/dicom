@@ -238,7 +238,7 @@ export default function DicomViewerView(props: DicomViewerProps) {
 	async function markKeyImage(): Promise<void> {
 		const controller = controllerRef.current;
 		if (!current || !series || !controller || capturing) return;
-		const window = frame.window;
+		const win = frame.window;
 		setCapturing(true);
 		try {
 			const image = await controller.capture(
@@ -250,8 +250,8 @@ export default function DicomViewerView(props: DicomViewerProps) {
 				seriesInstanceUid: series.seriesInstanceUid,
 				sopInstanceUid: current.sopInstanceUid,
 				frame: current.frame,
-				windowCenter: window?.center ?? 0,
-				windowWidth: window?.width ?? 0,
+				windowCenter: win?.center ?? 0,
+				windowWidth: win?.width ?? 0,
 				image,
 			});
 		} catch {

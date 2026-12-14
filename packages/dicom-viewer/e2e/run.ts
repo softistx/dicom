@@ -737,6 +737,13 @@ try {
 						await page.goto(storyUrl(server.url, story, mode));
 						await ready(page);
 						if (flow === 'key-image') {
+							if (width === 1440 && mode === 'light')
+								await page.screenshot({
+									path: join(
+										captures,
+										'slice17-key-image-unmarked-1440-light.png',
+									),
+								});
 							await page
 								.getByRole('button', { name: 'Mark as key image' })
 								.click();
@@ -758,6 +765,7 @@ try {
 						}
 						await page.screenshot({
 							path: join(captures, `slice17-${flow}-${width}-${mode}.png`),
+							fullPage: true,
 						});
 					}
 				}

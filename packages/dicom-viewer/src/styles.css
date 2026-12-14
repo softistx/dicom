@@ -139,7 +139,7 @@
 }
 
 .dv-item-meta {
-	color: var(--dv-muted-fg);
+	color: var(--dv-fg);
 	font-size: 0.75rem;
 }
 
@@ -530,6 +530,15 @@
 	/* Short of room the download keeps its icon; the label stays its accessible name. */
 	.dv-download {
 		padding: 0;
+		margin-inline-start: 0;
+		background: color-mix(in oklab, var(--dv-primary) 22%, var(--dv-bg));
+		color: var(--dv-primary-text);
+	}
+
+	.dv-preset,
+	.dv-preset > * {
+		width: 6.25rem;
+		max-width: 6.25rem;
 	}
 
 	.dv-download-label {
