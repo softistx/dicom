@@ -1,3 +1,5 @@
+import { createImportsClient, type ImportsClient } from './imports';
+
 /** Ticket limits of docs/contract.md ("Tickets"). */
 export const TICKET_DEFAULT_TTL_SECONDS = 300;
 export const TICKET_MAX_TTL_SECONDS = 900;
@@ -55,6 +57,8 @@ export interface DicomClient {
 	createTicket(input: CreateTicketInput): Promise<Ticket>;
 	/** `DELETE /v1/tickets/{ticketId}`; revoking an unknown or revoked ticket is not an error. */
 	revokeTicket(ticketId: string): Promise<void>;
+	/** The import staging API (`/v1/imports`, scope `dicom:import`). */
+	readonly imports: ImportsClient;
 }
 
 const UID = /^[0-9]+(\.[0-9]+)*$/;
@@ -116,6 +120,7 @@ export function createDicomClient(options: DicomClientOptions): DicomClient {
 	}
 
 	return {
+		imports: createImportsClient(send),
 		async createTicket(input) {
 			checkInput(input);
 			const response = await send('POST', '/v1/tickets', input);

@@ -15,7 +15,7 @@ import { createDicomClient } from '@softistx/dicom';
 
 const dicom = createDicomClient({
 	baseUrl: 'http://dicom-server:3000',
-	token: () => getMachineToken(), // Clavix client credentials, scope dicom:tickets
+	token: () => getMachineToken(), // Clavix client credentials, scope dicom:tickets (dicom:import for the imports, dicom:worklist for the worklist)
 });
 
 // Check the user's rights and write your own access log first, then:
