@@ -76,3 +76,20 @@ await cancelWorklistItem(server, 'ACC-2026-0001', { organizationId: 'org-1' });
 - Publishing is idempotent: the same accession number again replaces the entry (one entry, the same `studyInstanceUid`).
 - An accession number must be a DICOM SH of at most 16 printable ASCII characters (no backslash, no surrounding space); `isAccessionNumber()` and `assertAccessionNumber()` check it, and both functions throw `InvalidAccessionNumberError` before any call.
 - A refusal is a `DicomServerError` with the server's stable `code`, for example `worklist.conflict` (the number belongs to another organisation, or another study UID is given).
+
+## Images received
+
+```ts
+import { consumeStudyReceived } from '@softistx/dicom';
+
+// `queue` is your @softistx/redis binding of the `dicom-study-received` queue.
+consumeStudyReceived(queue, async (event) => {
+	// event: { eventId, source, studyInstanceUid, accessionNumber, organizationId | null,
+	//          instanceCount, update, receivedAt, dicomPatient, ... }
+	await markImagesAvailable(event);
+});
+```
+
+- A study is announced once it has been quiet for the configured period; `update: true` marks a later event for the same study (more instances arrived).
+- Delivery is at least once: make the handler idempotent (deduplicate on `eventId`).
+- A payload that does not match the contract throws, so the job is retried and then fails visibly.

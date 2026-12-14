@@ -9,6 +9,13 @@ export {
 	isAccessionNumber,
 } from './accession';
 export {
+	consumeStudyReceived,
+	isStudyReceivedEvent,
+	STUDY_RECEIVED_QUEUE,
+	type StudyReceivedEvent,
+	type StudyReceivedQueue,
+} from './events';
+export {
 	createDicomRelay,
 	type DicomRelay,
 	type DicomRelayOptions,
