@@ -20,7 +20,7 @@
 		"@types/bun": "^1.4.5"
 	},
 	"dependencies": {
-		"@softistx/alxia": "^0.29.1",
+		"@softistx/alxia": "^0.29.2",
 		"@softistx/alxia-clavix": "^0.14.0",
 		"@softistx/alxia-jwt": "^0.11.0",
 		"@softistx/redis": "^0.24.2",
