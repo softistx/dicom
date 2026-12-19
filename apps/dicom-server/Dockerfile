@@ -22,7 +22,7 @@ RUN curl -fsSL -o openjph.tgz "https://github.com/aous72/OpenJPH/archive/refs/ta
  && cp LICENSE /out/OPENJPH-LICENSE \
  && (/out/ojph_compress -h 2>&1 || true) | head -3
 
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS build
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS build
 WORKDIR /repo
 COPY package.json bun.lock bunfig.toml tsconfig.base.json build.ts ./
 # Every workspace manifest, so the frozen lockfile matches; only dicom-server's dependencies are installed.
@@ -36,7 +36,7 @@ COPY packages/dicom/src packages/dicom/src
 COPY apps/dicom-server/tsconfig.json apps/dicom-server/tsconfig.json
 RUN cd apps/dicom-server && bun run ../../build.ts
 
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645
 ENV NODE_ENV=production \
     PORT=3000
 WORKDIR /repo/apps/dicom-server

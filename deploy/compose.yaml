@@ -74,7 +74,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 60s
+      start_period: 120s
       start_interval: 2s
 
   # One-shot: makes the worklist and import volumes writable by dicom-server
@@ -166,7 +166,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 15s
+      start_period: 120s
       start_interval: 2s
 
   # Tickets and the event follower's position live here: the append-only file
