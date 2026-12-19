@@ -1,6 +1,6 @@
 # @softistx/dicom-viewer
 
-A React DICOM viewer on Cornerstone3D. Published with restricted access on npm, since it builds on a private package (`@softistx/material`, a required peer `>=3.437.0`: the toolbar, the series panel, the states and the badges are material components). Part of [softistx/dicom](https://github.com/softistx/dicom).
+A React DICOM viewer on Cornerstone3D. Published with restricted access on npm, since it builds on a private package (`@softistx/material`, a required peer `^3.437.0 || ^4.0.0`: the toolbar, the series panel, the states and the badges are material components). Part of [softistx/dicom](https://github.com/softistx/dicom).
 
 Stack viewport, tools, windowing, cine, measurements, MPR and comparison with priors, key images, read-only mode and the download action. Guides: [viewer](https://github.com/softistx/dicom/blob/main/docs/viewer.md), [tickets](https://github.com/softistx/dicom/blob/main/docs/tickets.md), [BFF relay](https://github.com/softistx/dicom/blob/main/docs/bff-relay.md) and [troubleshooting](https://github.com/softistx/dicom/blob/main/docs/troubleshooting.md).
 
