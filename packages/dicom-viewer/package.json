@@ -39,29 +39,29 @@
 		"bundle-check": "bun e2e/bundle-check.ts"
 	},
 	"devDependencies": {
-		"@cornerstonejs/codec-openjph": "2.4.11",
+		"@cornerstonejs/codec-openjph": "2.4.12",
 		"@fortawesome/fontawesome-free": "^7.3.1",
 		"@softistx/material": "3.437.0",
-		"@storybook/react-vite": "11.0.6",
+		"@storybook/react-vite": "11.0.7",
 		"@tailwindcss/vite": "^4",
-		"@types/bun": "^1.4.5",
+		"@types/bun": "^1.5.0",
 		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",
 		"@vitejs/plugin-react": "^6.3.1",
 		"events": "3.3.0",
-		"playwright-core": "^1.66.0",
+		"playwright-core": "^1.66.1",
 		"react": "^19.3.0",
 		"react-dom": "^19.3.0",
-		"storybook": "11.0.6",
+		"storybook": "11.0.7",
 		"tailwindcss": "^4",
 		"tw-animate-css": "^1.5.0",
 		"vite": "^8.4.4"
 	},
 	"dependencies": {
-		"@cornerstonejs/core": "5.29.5",
-		"@cornerstonejs/dicom-image-loader": "5.29.5",
-		"@cornerstonejs/metadata": "5.29.5",
-		"@cornerstonejs/tools": "5.29.5"
+		"@cornerstonejs/core": "5.29.8",
+		"@cornerstonejs/dicom-image-loader": "5.29.8",
+		"@cornerstonejs/metadata": "5.29.8",
+		"@cornerstonejs/tools": "5.29.8"
 	},
 	"sideEffects": [
 		"**/*.css"

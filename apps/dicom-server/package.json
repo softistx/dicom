@@ -17,14 +17,14 @@
 		"declarations": false
 	},
 	"devDependencies": {
-		"@types/bun": "^1.4.5"
+		"@types/bun": "^1.5.0"
 	},
 	"dependencies": {
 		"@softistx/alxia": "^0.29.2",
-		"@softistx/alxia-clavix": "^0.14.0",
+		"@softistx/alxia-clavix": "^0.14.1",
 		"@softistx/alxia-jwt": "^0.11.0",
 		"@softistx/redis": "^0.24.2",
-		"@softistx/s3": "^0.13.2",
+		"@softistx/s3": "^0.13.3",
 		"@softistx/telemetry": "^0.5.1",
 		"zod": "^4.6.7"
 	}
