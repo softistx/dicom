@@ -64,7 +64,7 @@
         "vite": "^8.4.4",
       },
       "peerDependencies": {
-        "@softistx/material": ">=3.437.0",
+        "@softistx/material": "^3.437.0 || ^4.0.0",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
       },

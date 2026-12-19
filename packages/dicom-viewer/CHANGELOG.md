@@ -1,5 +1,13 @@
 # @softistx/dicom-viewer
 
+## 1.1.1
+
+### Patch Changes
+
+- [#68](https://github.com/softistx/dicom/pull/68) [`b040e80`](https://github.com/softistx/dicom/commit/b040e80be540a6e52e55659a2d2be4ba66fd42c9) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Bump Cornerstone to 5.29.8 and the OpenJPH codec to 2.4.12.
+
+- [#69](https://github.com/softistx/dicom/pull/69) [`116ed17`](https://github.com/softistx/dicom/commit/116ed178286cd411a0501239b5f42bc6f226e28c) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Support `@softistx/material` 4 (the peer range is now `^3.437.0 || ^4.0.0`) and set the `--skeleton-bg` and `--state-desc-color` tokens that 4.6 reads (the legacy `--nxgt-` names stay for 3.x).
+
 ## 1.1.0
 
 ### Minor Changes
