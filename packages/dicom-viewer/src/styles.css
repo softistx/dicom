@@ -604,7 +604,9 @@
 	--color-border: var(--border);
 	--color-muted: var(--muted);
 	/* EmptyState and ErrorState resolve this at :root, so it is set here too. */
+	--state-desc-color: var(--dv-fg);
 	--nxgt-state-desc-color: var(--dv-fg);
 	/* A muted neutral on the black stage, not the primary tint. */
+	--skeleton-bg: #1b1a21;
 	--nxgt-skeleton-bg: #1b1a21;
 }
