@@ -1,5 +1,11 @@
 # @softistx/dicom-viewer
 
+## 1.1.2
+
+### Patch Changes
+
+- [#72](https://github.com/softistx/dicom/pull/72) [`d806145`](https://github.com/softistx/dicom/commit/d806145370d1176f4e445daaace19f597ffe526a) Thanks [@SteveGT96](https://github.com/SteveGT96)! - The stylesheet no longer triggers `@softistx/material`'s development warnings about the deprecated `--nxgt-skeleton-bg` and `--nxgt-state-desc-color` tokens. The dark chrome sets `--skeleton-bg` and `--state-desc-color`, and keeps the old names only as aliases of the new ones, for material 3.x.
+
 ## 1.1.1
 
 ### Patch Changes

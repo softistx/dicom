@@ -37,7 +37,7 @@
     },
     "packages/dicom-viewer": {
       "name": "@softistx/dicom-viewer",
-      "version": "1.1.0",
+      "version": "1.1.2",
       "dependencies": {
         "@cornerstonejs/core": "5.29.8",
         "@cornerstonejs/dicom-image-loader": "5.29.8",
