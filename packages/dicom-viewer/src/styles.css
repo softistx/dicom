@@ -605,8 +605,11 @@
 	--color-muted: var(--muted);
 	/* EmptyState and ErrorState resolve this at :root, so it is set here too. */
 	--state-desc-color: var(--dv-fg);
-	--nxgt-state-desc-color: var(--dv-fg);
 	/* A muted neutral on the black stage, not the primary tint. */
 	--skeleton-bg: #1b1a21;
-	--nxgt-skeleton-bg: #1b1a21;
+	/* Material 3.x, still in the peer range, reads only the old names. Keep each
+	   value exactly var(<new name>): material 4 and later does not warn about an
+	   old name declared as that alias, and warns about any other value. */
+	--nxgt-state-desc-color: var(--state-desc-color);
+	--nxgt-skeleton-bg: var(--skeleton-bg);
 }
