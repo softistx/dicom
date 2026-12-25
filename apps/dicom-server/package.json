@@ -21,9 +21,9 @@
 	},
 	"dependencies": {
 		"@softistx/alxia": "^0.29.2",
-		"@softistx/alxia-clavix": "^0.14.1",
+		"@softistx/alxia-clavix": "^0.15.0",
 		"@softistx/alxia-jwt": "^0.11.0",
-		"@softistx/redis": "^0.24.2",
+		"@softistx/redis": "^0.24.4",
 		"@softistx/s3": "^0.13.3",
 		"@softistx/telemetry": "^0.5.1",
 		"zod": "^4.6.7"

@@ -2,7 +2,7 @@
 
 This repository's own code is MIT (see `LICENSE`). Orthanc and its plugins are never copied, patched or linked: they run as a separate container built `FROM` the official image and are reached over HTTP and DICOM only (see `AGENTS.md`).
 
-Orthanc is pinned as `orthancteam/orthanc:26.11.1` at the multi-arch index digest `sha256:25738bcd515926ac8d33cacf09729a410a32c0a65d6cb8e61bd86fce81a4cd30` (`orthanc/Dockerfile`). The versions below are the ones its startup log reports. Licences were read on 2026-12-14 from the upstream sources (the Orthanc team's GitHub mirrors, because orthanc.uclouvain.be did not answer) and, for the core, from `Orthanc --version` in the pinned image.
+Orthanc is pinned as `orthancteam/orthanc:26.12.0` at the multi-arch index digest `sha256:50c85939a9b4f5755d09f298e54cba420ec208cd21a5d95e1cb8adc76f181d86` (`orthanc/Dockerfile`). The versions below are the ones its startup log reports. Licences were read on 2026-12-14 from the upstream sources (the Orthanc team's GitHub mirrors, because orthanc.uclouvain.be did not answer) and, for the core, from `Orthanc --version` in the image pinned then. The versions were read again on 2026-12-25 for 26.12.0 (only the GDCM plugin changed, its licence did not).
 
 | Part (version in the pinned image) | Licence | Upstream source | How it is used |
 |---|---|---|---|
@@ -10,7 +10,7 @@ Orthanc is pinned as `orthancteam/orthanc:26.11.1` at the multi-arch index diges
 | Orthanc AWS S3 object-storage plugin (2.5.4) | AGPL-3.0 | https://github.com/orthanc-mirrors/orthanc-object-storage/blob/master/COPYING | Unmodified, from the official image; talks to MinIO. |
 | Orthanc DICOMweb plugin (1.24) | AGPL-3.0 | https://github.com/orthanc-mirrors/orthanc-dicomweb/blob/master/COPYING | Unmodified, internal network only. |
 | Orthanc Worklists plugin (1.0.0) | GPL-3.0-or-later, as the Orthanc core it is built from (no separate licence file found upstream) | https://github.com/orthanc-mirrors/orthanc/blob/master/COPYING | Unmodified. |
-| Orthanc GDCM plugin (1.8) | GPL-3.0 | https://github.com/orthanc-mirrors/orthanc-gdcm/blob/master/COPYING | Enabled by the bundle's default (decodes images for previews). Unmodified. |
+| Orthanc GDCM plugin (1.9) | GPL-3.0 | https://github.com/orthanc-mirrors/orthanc-gdcm/blob/master/COPYING | Enabled by the bundle's default (decodes images for previews). Unmodified. |
 | Orthanc Explorer 2 | not used | | Disabled (`ORTHANC_EXPLORER_2_ENABLED=false`). |
 | Orthanc builder (the image's startup scripts) | AGPL-3.0 | https://github.com/orthanc-server/orthanc-builder/blob/master/LICENSE.txt | The image's entrypoint; unmodified. |
 | MinIO and its client (Chainguard images, local stack only) | AGPL-3.0 | https://github.com/minio/minio/blob/master/LICENSE | Dev and test object storage, a separate container. |
