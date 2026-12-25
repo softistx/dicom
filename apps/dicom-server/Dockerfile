@@ -7,7 +7,7 @@
 # tarball is checked by its sha256, as static binaries (nothing else is added to
 # the runtime image). Keep OPENJPH_VERSION equal to `OPENJPH_VERSION` in
 # src/htj2k/encoder.ts (a spec checks it): the version is part of every stored key.
-FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS openjph
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS openjph
 ARG OPENJPH_VERSION=0.33.0
 ARG OPENJPH_SHA256=3437f296ff8531b35558650b0ed7fde45cad39394329eef4064a3d4900cf101f
 RUN apk add --no-cache build-base cmake curl linux-headers
