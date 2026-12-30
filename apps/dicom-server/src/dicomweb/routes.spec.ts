@@ -473,6 +473,54 @@ describe('DICOMweb gateway archive', () => {
 	});
 });
 
+describe('DICOMweb gateway memory', () => {
+	const json = (text: string) => ({
+		status: 200,
+		headers: { 'content-type': 'application/dicom+json' },
+		text,
+	});
+
+	it('holds two metadata answers at once, and makes the third wait', async () => {
+		const bodies: ReadableStreamDefaultController<Uint8Array>[] = [];
+		const read: number[] = [];
+		const t = build(() => {
+			const index = bodies.length;
+			const body = new ReadableStream<Uint8Array>(
+				{
+					start: (controller) => {
+						bodies.push(controller);
+					},
+					pull: () => {
+						if (!read.includes(index)) read.push(index);
+					},
+				},
+				{ highWaterMark: 0 },
+			);
+			const { status, headers } = json('[]');
+			return new Response(body, { status, headers });
+		});
+		const { ticket } = await t.issue();
+		const answers = [0, 1, 2].map(() =>
+			Promise.resolve(t.get(metadata, ticket)).then((r) => r.status),
+		);
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+		await settle();
+		expect(t.calls).toHaveLength(3);
+		expect(read).toHaveLength(2);
+
+		const finish = (index: number) => {
+			bodies[index]?.enqueue(new TextEncoder().encode('[]'));
+			bodies[index]?.close();
+		};
+		finish(read[0] ?? 0);
+		await settle();
+		expect(read).toHaveLength(3);
+		finish(read[1] ?? 1);
+		finish(read[2] ?? 2);
+		expect(await Promise.all(answers)).toEqual([200, 200, 200]);
+	});
+});
+
 describe('DICOMweb gateway audit', () => {
 	it('never records the ticket secret, a query, a patient name or image data', async () => {
 		const t = build(() => new Response('PIXELDATA-Doe^John'));

@@ -22,7 +22,8 @@ import {
 
 export interface Htj2kAnswer {
 	readonly contentType: string;
-	readonly body: Uint8Array;
+	/** The multipart answer; one frame at a time is read from storage. */
+	readonly body: ReadableStream<Uint8Array>;
 }
 
 export interface Htj2kServer {
@@ -44,29 +45,38 @@ export interface Htj2kServerOptions {
 const encoder = new TextEncoder();
 
 function multipart(
-	frames: readonly Uint8Array[],
+	first: Uint8Array,
+	rest: readonly string[],
+	read: (key: string) => Promise<Uint8Array>,
 	request: Htj2kRequest,
 ): Htj2kAnswer {
 	const boundary = `dicom-${randomUUID()}`;
-	const chunks: Uint8Array[] = [];
-	for (const frame of frames) {
-		chunks.push(
-			encoder.encode(
-				`--${boundary}\r\nContent-Type: ${request.mediaType}; transfer-syntax=${request.transferSyntax}\r\n\r\n`,
-			),
-			frame,
-			encoder.encode('\r\n'),
-		);
-	}
-	chunks.push(encoder.encode(`--${boundary}--\r\n`));
-	const body = new Uint8Array(
-		chunks.reduce((sum, chunk) => sum + chunk.length, 0),
+	const head = encoder.encode(
+		`--${boundary}\r\nContent-Type: ${request.mediaType}; transfer-syntax=${request.transferSyntax}\r\n\r\n`,
 	);
-	let at = 0;
-	for (const chunk of chunks) {
-		body.set(chunk, at);
-		at += chunk.length;
-	}
+	const crlf = encoder.encode('\r\n');
+	const close = encoder.encode(`--${boundary}--\r\n`);
+	const keys = [...rest];
+	let held: Uint8Array | undefined = first;
+	const body = new ReadableStream<Uint8Array>(
+		{
+			async pull(controller) {
+				const key = held ? undefined : keys.shift();
+				const frame = held ?? (key ? await read(key) : undefined);
+				held = undefined;
+				if (!frame) {
+					controller.enqueue(close);
+					controller.close();
+					return;
+				}
+				controller.enqueue(head);
+				controller.enqueue(frame);
+				controller.enqueue(crlf);
+			},
+		},
+		// Nothing is read ahead of what the caller takes.
+		{ highWaterMark: 0 },
+	);
 	return {
 		contentType: `multipart/related; type="${request.mediaType}"; boundary=${boundary}; transfer-syntax=${request.transferSyntax}`,
 		body,
@@ -96,6 +106,18 @@ export function createHtj2kServer(options: Htj2kServerOptions): Htj2kServer {
 		return manifest;
 	}
 
+	/** A frame already announced: missing now, the answer is cut off, not completed. */
+	async function frameBytes(key: string): Promise<Uint8Array> {
+		try {
+			const bytes = await store.bytes(key);
+			if (bytes) return bytes;
+			throw new Error('a stored frame disappeared while it was served');
+		} catch (error) {
+			metrics?.count('dicom_htj2k_requests_total', { result: 'error' });
+			throw error;
+		}
+	}
+
 	return {
 		async serve({ orthancPath, accept }) {
 			const asked = htj2kRequest(accept);
@@ -113,22 +135,21 @@ export function createHtj2kServer(options: Htj2kServerOptions): Htj2kServer {
 					metrics?.count('dicom_htj2k_requests_total', { result: 'miss' });
 					return undefined;
 				}
-				const parts = await Promise.all(
-					frame.frames.map((number) =>
-						store.bytes(
-							frameKey(frame.study, frame.series, frame.instance, number),
-						),
-					),
+				const keys = frame.frames.map((number) =>
+					frameKey(frame.study, frame.series, frame.instance, number),
 				);
-				const found = parts.filter(
-					(part): part is Uint8Array => part !== undefined,
-				);
-				if (found.length !== parts.length) {
+				// All checked before the answer starts, so that a miss still means
+				// the original; the bytes are then read one frame at a time.
+				const present = await Promise.all(keys.map((key) => store.exists(key)));
+				const [head, ...rest] = keys;
+				const first =
+					head && present.every(Boolean) ? await store.bytes(head) : undefined;
+				if (!first) {
 					metrics?.count('dicom_htj2k_requests_total', { result: 'miss' });
 					return undefined;
 				}
 				metrics?.count('dicom_htj2k_requests_total', { result: 'served' });
-				return multipart(found, asked);
+				return multipart(first, rest, frameBytes, asked);
 			} catch {
 				metrics?.count('dicom_htj2k_requests_total', { result: 'error' });
 				return undefined;

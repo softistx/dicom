@@ -50,7 +50,7 @@ describe('gateway HTJ2K branch', () => {
 		const { get, upstream } = await build({
 			serve: async () => ({
 				contentType: 'multipart/related; boundary=b',
-				body: new Uint8Array([1, 2, 3]),
+				body: new Blob([new Uint8Array([1, 2, 3])]).stream(),
 			}),
 		});
 		const response = await get({ accept: HTJ2K });

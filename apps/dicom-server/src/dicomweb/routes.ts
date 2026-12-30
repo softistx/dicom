@@ -8,6 +8,13 @@ import {
 } from '../orthanc';
 import type { TicketRecord, TicketService } from '../tickets/tickets';
 import { type AuditSink, logAudit } from './audit';
+import {
+	BUFFERED_AT_ONCE,
+	createSlots,
+	MAX_SEARCH_BYTES,
+	readLimited,
+	rewritten,
+} from './buffer';
 import { rewriteLinks } from './links';
 import { ORTHANC_ROOT, parseDicomwebPath, type Target } from './paths';
 import { sanitizeQido } from './query';
@@ -24,8 +31,8 @@ export interface DicomwebDeps {
 
 const log = createLogger('dicom-server.dicomweb');
 
-/** A search answer is held in memory to be merged: bounded, it is metadata only. */
-const MAX_SEARCH_BYTES = 32 * 1024 * 1024;
+/** How long a buffered answer may take to arrive, when no timeout is configured. */
+const BODY_DEADLINE_MS = 120_000;
 const PREFIX = '/v1/dicomweb/';
 
 const messages = {
@@ -67,6 +74,7 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 	const audit = deps.audit ?? logAudit;
 	const timeoutMs = deps.timeoutMs;
 	const studies = studyLookup(deps.orthanc, timeoutMs);
+	const hold = createSlots(BUFFERED_AT_ONCE);
 
 	return definePlugin()((app) =>
 		app.all('/*', async ({ request, reply, set }) => {
@@ -137,19 +145,29 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 						return fail(409, 'study.ambiguous');
 					}
 				}
-				if (target.kind === 'qido' && target.study === undefined)
-					return await searchTicketStudies({
-						deps,
-						studies,
-						timeoutMs,
-						record,
-						target,
-						request,
-						reply,
-						set,
-						fail,
-						done: (status, bytes) => done(status, bytes, 'complete', auditPath),
-					});
+				if (target.kind === 'qido' && target.study === undefined) {
+					let release: (() => void) | undefined;
+					try {
+						return await searchTicketStudies({
+							deps,
+							studies,
+							timeoutMs,
+							record,
+							target,
+							request,
+							reply,
+							set,
+							fail,
+							done: (status, bytes) =>
+								done(status, bytes, 'complete', auditPath),
+							hold: async () => {
+								release ??= await hold(request.signal);
+							},
+						});
+					} finally {
+						release?.();
+					}
+				}
 
 				let upstreamPath: string;
 				if (target.kind === 'archive') {
@@ -184,8 +202,12 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 						set.headers.set('cache-control', 'private, no-store');
 						set.headers.set('x-content-type-options', 'nosniff');
 						set.headers.set('content-type', stored.contentType);
-						done(200, stored.body.length, 'complete', auditPath);
-						return reply(200, stored.body);
+						return reply(
+							200,
+							metered(stored.body, (bytes, outcome) =>
+								done(200, bytes, outcome, auditPath),
+							),
+						);
 					}
 				}
 
@@ -235,18 +257,15 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 						return fail(502, 'dicomweb.upstream');
 					}
 					// Metadata only (bounded): its retrieve links leave Orthanc's origin.
-					const text = await readLimited(upstream);
-					let json: unknown;
-					try {
-						json = text === undefined ? undefined : JSON.parse(text);
-					} catch {
-						json = undefined;
-					}
-					if (json === undefined || !rewriteLinks(json)) {
+					const release = await hold(request.signal);
+					const body = await rewritten(
+						upstream,
+						timeoutMs ?? BODY_DEADLINE_MS,
+					).finally(release);
+					if (body === undefined) {
 						done(502, 0, 'error', auditPath);
 						return fail(502, 'dicomweb.upstream');
 					}
-					const body = JSON.stringify(json);
 					done(200, Buffer.byteLength(body), 'complete', auditPath);
 					return reply(200, body, {
 						headers: {
@@ -437,6 +456,8 @@ interface SearchContext {
 	// biome-ignore lint/suspicious/noExplicitAny: same
 	readonly fail: (status: ErrorStatus, code: Code) => any;
 	readonly done: (status: number, bytes: number) => void;
+	/** Called before the first answer is read into memory. */
+	readonly hold: () => Promise<void>;
 }
 
 /**
@@ -477,7 +498,8 @@ async function searchTicketStudies(ctx: SearchContext) {
 			ctx.done(502, 0);
 			return ctx.fail(502, 'dicomweb.upstream');
 		}
-		const text = await readLimited(upstream);
+		await ctx.hold();
+		const text = await readLimited(upstream, ctx.timeoutMs ?? BODY_DEADLINE_MS);
 		if (text === undefined) {
 			ctx.done(502, 0);
 			return ctx.fail(502, 'dicomweb.upstream');
@@ -513,22 +535,4 @@ async function searchTicketStudies(ctx: SearchContext) {
 	return ctx.reply(200, body, {
 		headers: { 'content-type': 'application/dicom+json' },
 	});
-}
-
-async function readLimited(response: Response): Promise<string | undefined> {
-	if (!response.body) return '';
-	const reader = response.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > MAX_SEARCH_BYTES) {
-			await reader.cancel().catch(() => undefined);
-			return undefined;
-		}
-		chunks.push(value);
-	}
-	return Buffer.concat(chunks).toString('utf8');
 }
