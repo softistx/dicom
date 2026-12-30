@@ -1,5 +1,13 @@
 # @softistx/dicom
 
+## 1.2.0
+
+### Minor Changes
+
+- [#75](https://github.com/softistx/dicom/pull/75) [`a20e523`](https://github.com/softistx/dicom/commit/a20e5232dddd204640cc76bd351713c5bbaf0672) Thanks [@SteveGT96](https://github.com/SteveGT96)! - Bind each import to the machine client that created it: `GET`, `commit` and `DELETE` from another client now answer `404 import.not-found`. The three calls also accept `?organizationId=` and answer the same 404 for another organisation; `imports.get`, `commit` and `abort` take it as an optional last argument (`{ organizationId }`). Imports staged before the upgrade have no recorded client and can no longer be used: create them again.
+
+- [#75](https://github.com/softistx/dicom/pull/75) [`a20e523`](https://github.com/softistx/dicom/commit/a20e5232dddd204640cc76bd351713c5bbaf0672) Thanks [@SteveGT96](https://github.com/SteveGT96)! - `isPlainDicomText()` is exported: the character rule of a DICOM text value (printable ASCII, no backslash).
+
 ## 1.1.0
 
 ### Minor Changes
