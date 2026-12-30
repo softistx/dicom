@@ -81,6 +81,19 @@ function studyTabs(props: StudyContent, priorCount: number) {
 	return tabs;
 }
 
+function tabTriggers(props: StudyContent, priorCount: number) {
+	return studyTabs(props, priorCount).map((item) => (
+		<TabsTrigger
+			key={item.name}
+			value={item.name}
+			icon={item.icon}
+			{...(item.count === undefined ? {} : { count: item.count })}
+		>
+			{item.label}
+		</TabsTrigger>
+	));
+}
+
 /**
  * The series, priors, measures and key images of the study, as tabs. `onPicked` runs
  * after a pick that changes the image, so the phone sheet can close.
@@ -106,16 +119,7 @@ export function StudyTabs({
 			className="dv-tabs"
 		>
 			<TabsList aria-label={messages.studies}>
-				{studyTabs(props, others.length).map((item) => (
-					<TabsTrigger
-						key={item.name}
-						value={item.name}
-						icon={item.icon}
-						{...(item.count === undefined ? {} : { count: item.count })}
-					>
-						{item.label}
-					</TabsTrigger>
-				))}
+				{tabTriggers(props, others.length)}
 			</TabsList>
 			<TabsContent value="series" className="dv-tabpanel">
 				<SeriesList

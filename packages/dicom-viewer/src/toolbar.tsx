@@ -1,16 +1,14 @@
 import {
-	Badge,
 	Icon,
 	Toolbar as MaterialToolbar,
 	ToolbarButton,
-	ToolbarGroup,
-	ToolbarItemSlot,
 	ToolbarSeparator,
 } from '@softistx/material/components';
 import type { WindowPreset } from './presets';
 import type { ReadingTool } from './reading-tools';
 import { ImageGroup } from './toolbar-image-group';
 import { ModeGroup, type ViewModes } from './toolbar-mode-group';
+import { ReadOnlyGroup } from './toolbar-readonly-group';
 import { SliceGroup } from './toolbar-slice-group';
 import { MeasureGroup, NavigationGroup } from './toolbar-tool-groups';
 import type { ViewerMessages } from './types';
@@ -111,23 +109,7 @@ export function Toolbar(props: ToolbarProps) {
 					/>
 				</>
 			) : null}
-			{readOnly && !phone ? (
-				<ToolbarGroup label={messages.readOnly} priority="pinned">
-					<ToolbarItemSlot
-						label={messages.readOnly}
-						fit={false}
-						more={{ kind: 'none' }}
-					>
-						<Badge
-							className="dv-badge--toolbar"
-							variant="soft"
-							icon={<Icon name="lock" />}
-						>
-							{messages.readOnly}
-						</Badge>
-					</ToolbarItemSlot>
-				</ToolbarGroup>
-			) : null}
+			{readOnly && !phone ? <ReadOnlyGroup messages={messages} /> : null}
 		</MaterialToolbar>
 	);
 }

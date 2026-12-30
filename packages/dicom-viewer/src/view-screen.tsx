@@ -1,14 +1,8 @@
-import {
-	Badge,
-	Button,
-	EmptyState,
-	ErrorState,
-	Icon,
-	Skeleton,
-} from '@softistx/material/components';
+import { Badge, Icon } from '@softistx/material/components';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { SeriesSummary } from './dicomweb';
-import { describe } from './errors';
+import { MeasureLayer, StudyChip } from './screen-overlays';
+import { ScreenStates } from './screen-states';
 import type { FrameState } from './stack';
 import type { ViewerError, ViewerMessages } from './types';
 
@@ -46,7 +40,6 @@ interface ViewScreenProps {
 /** The black screen: the image, its corner overlays, the progress and the error card. */
 export function ViewScreen(props: ViewScreenProps) {
 	const { messages, frame, series, error } = props;
-	const text = error ? describe(error, messages) : '';
 	return (
 		<div
 			className="dv-screen"
@@ -64,19 +57,7 @@ export function ViewScreen(props: ViewScreenProps) {
 				onKeyDown={props.onKeyDown}
 				onContextMenu={(event) => event.preventDefault()}
 			/>
-			{props.planes ? null : (
-				<div className="dv-labels" aria-hidden="true">
-					{props.labels?.map((label) => (
-						<span
-							key={label.id}
-							className="dv-measure-label"
-							style={{ left: label.x, top: label.y }}
-						>
-							{label.text}
-						</span>
-					))}
-				</div>
-			)}
+			{props.planes ? null : <MeasureLayer labels={props.labels} />}
 			{props.planes}
 			{props.readOnly ? (
 				<Badge
@@ -105,18 +86,11 @@ export function ViewScreen(props: ViewScreenProps) {
 				</p>
 			) : null}
 			{props.onOpenStudies ? (
-				<Button
-					variant="tonal"
-					surface="media"
-					className="dv-chip"
-					aria-haspopup="dialog"
-					onClick={props.onOpenStudies}
-				>
-					<span className="dv-chip-text">
-						{series?.description || series?.modality || messages.studies}
-					</span>
-					<Icon name="chevron-down" />
-				</Button>
+				<StudyChip
+					messages={messages}
+					series={series}
+					onOpen={props.onOpenStudies}
+				/>
 			) : null}
 			{props.planes ? null : (
 				<>
@@ -132,42 +106,14 @@ export function ViewScreen(props: ViewScreenProps) {
 					) : null}
 				</>
 			)}
-			{props.loading && !series && !error && !props.planes ? (
-				<div
-					className="dv-stage-skeleton dark"
-					data-chrome="dark"
-					aria-hidden="true"
-				>
-					<Skeleton className="dv-stage-skeleton-image" />
-				</div>
-			) : null}
-			{!series && !props.loading && !error && !props.planes ? (
-				<div className="dv-error dark" data-chrome="dark">
-					<EmptyState
-						size="compact"
-						kind="empty"
-						title={messages.emptyTitle}
-						description={messages.empty}
-					/>
-				</div>
-			) : null}
-			{error ? (
-				<div className="dv-error dark" data-chrome="dark">
-					<ErrorState
-						size="compact"
-						title={messages.unavailableTitle}
-						description={
-							text === messages.unavailableTitle
-								? messages.unavailableDescription
-								: text
-						}
-						error={error}
-						onRetry={props.onRetry}
-						retryVariant="filled"
-						retryLabel={messages.retry}
-					/>
-				</div>
-			) : null}
+			<ScreenStates
+				messages={messages}
+				series={series}
+				loading={props.loading}
+				error={error}
+				onRetry={props.onRetry}
+				planes={Boolean(props.planes)}
+			/>
 		</div>
 	);
 }

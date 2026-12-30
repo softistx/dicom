@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import { resolveMessages } from './messages';
-import { canReformat } from './mpr';
 import type { ReadingTool } from './reading-tools';
 import type { DicomViewerProps } from './types';
 import { useActiveStudy } from './use-active-study';
@@ -18,9 +17,9 @@ import {
 } from './use-reading-tool';
 import { useStudyDownload } from './use-study-download';
 import { useTicketSession } from './use-ticket-session';
-import { useLayoutFallback, useViewerLayout } from './use-viewer-layout';
+import { useViewerLayout } from './use-viewer-layout';
 import { useViewerPanes } from './use-viewer-panes';
-import { viewModes } from './view-modes';
+import { useViewModes } from './view-modes';
 
 /** The state of the viewer and what its parts can do with it. */
 export function useViewerModel(props: DicomViewerProps) {
@@ -57,9 +56,7 @@ export function useViewerModel(props: DicomViewerProps) {
 	const { frame, series, controllerRef, loadedRef, activeSeries } = loader;
 	const labels = useMeasureLabels(loader.anchors, measurements.measures);
 
-	const reformat = canReformat(series);
-	const mprOn = layout.layout === 'mpr' && reformat;
-	useLayoutFallback(layout, series, reformat);
+	const views = useViewModes(props, { messages, layout, series });
 
 	function pickTool(next: ReadingTool): void {
 		reading.setTool(next);
@@ -81,7 +78,6 @@ export function useViewerModel(props: DicomViewerProps) {
 		onError: props.onError,
 	});
 	const download = useStudyDownload(props, study.activeStudy, messages);
-	const compareEnabled = props.compare ?? !readOnly;
 
 	return {
 		messages,
@@ -99,17 +95,7 @@ export function useViewerModel(props: DicomViewerProps) {
 		pickTool,
 		measures: measurements.measures,
 		labels,
-		mprOn,
-		compareEnabled,
-		modes: viewModes({
-			messages,
-			layout,
-			mprEnabled: props.mpr ?? !readOnly,
-			compareEnabled,
-			hasSeries: Boolean(series),
-			reformat,
-			mprOn,
-		}),
+		...views,
 		keys: props.onKeyImage && !readOnly ? keys : undefined,
 		download,
 	};

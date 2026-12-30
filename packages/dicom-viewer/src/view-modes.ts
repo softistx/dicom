@@ -1,6 +1,8 @@
+import type { SeriesSummary } from './dicomweb';
+import { canReformat } from './mpr-orientations';
 import type { ViewModes } from './toolbar-mode-group';
-import type { ViewerMessages } from './types';
-import type { useViewerLayout } from './use-viewer-layout';
+import type { DicomViewerProps, ViewerMessages } from './types';
+import { useLayoutFallback, type useViewerLayout } from './use-viewer-layout';
 
 interface ViewModesOptions {
 	messages: ViewerMessages;
@@ -15,7 +17,7 @@ interface ViewModesOptions {
 }
 
 /** The layout buttons of the toolbar, each saying why it cannot be used. */
-export function viewModes(options: ViewModesOptions): ViewModes {
+function viewModes(options: ViewModesOptions): ViewModes {
 	const { messages, hasSeries, reformat, mprOn } = options;
 	const { pickLayout, partner, comparing, sync, setSync } = options.layout;
 	return {
@@ -52,5 +54,41 @@ export function viewModes(options: ViewModesOptions): ViewModes {
 						: undefined,
 				}
 			: {}),
+	};
+}
+
+/**
+ * The layouts the study and the series on screen can serve: the planes and the
+ * comparison, with the toolbar's buttons for them.
+ */
+export function useViewModes(
+	props: DicomViewerProps,
+	{
+		messages,
+		layout,
+		series,
+	}: {
+		messages: ViewerMessages;
+		layout: ReturnType<typeof useViewerLayout>;
+		series: SeriesSummary | undefined;
+	},
+) {
+	const { readOnly = false } = props;
+	const reformat = canReformat(series);
+	const mprOn = layout.layout === 'mpr' && reformat;
+	useLayoutFallback(layout, series, reformat);
+	const compareEnabled = props.compare ?? !readOnly;
+	return {
+		mprOn,
+		compareEnabled,
+		modes: viewModes({
+			messages,
+			layout,
+			mprEnabled: props.mpr ?? !readOnly,
+			compareEnabled,
+			hasSeries: Boolean(series),
+			reformat,
+			mprOn,
+		}),
 	};
 }
