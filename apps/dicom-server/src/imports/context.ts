@@ -17,6 +17,10 @@ export interface ImportSettings {
 	readonly uidRoot: string;
 }
 
+/** How long a record is kept: the retention, then a week to answer for what happened. */
+export const recordTtlSeconds = (settings: ImportSettings) =>
+	settings.retentionSeconds + 7 * 24 * 3600;
+
 export interface ImportContext {
 	readonly store: ImportStore;
 	readonly locker: ImportLocker;

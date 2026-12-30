@@ -6,7 +6,6 @@ import { memoryStore } from '../tickets/testing';
 import { createTicketService } from '../tickets/tickets';
 import { createWorklistStore } from '../worklist';
 import { parseArchive } from './archive';
-import { readInstanceInfo } from './dicom-read';
 import { rewritePatient } from './dicom-rewrite';
 import {
 	archive,
@@ -23,6 +22,7 @@ import {
 	upload,
 	useImportHarness,
 } from './harness';
+import { readInstanceInfo } from './instance-info';
 import { memoryQuarantine } from './store';
 import { DICOMDIR_STORAGE, dicomFile, zip } from './testing';
 import { entryBytes, isUnsafeName, readZipDirectory, ZipError } from './zip';
