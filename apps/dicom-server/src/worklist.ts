@@ -7,13 +7,10 @@ import {
 	writeFile,
 } from 'node:fs/promises';
 import { join } from 'node:path';
+// The accession-number rule is the one `@softistx/dicom` ships to the consuming app.
+import { accessionNumberProblem, isPlainDicomText } from '@softistx/dicom';
 import { createLogger } from '@softistx/telemetry';
 import { z } from 'zod';
-// The accession-number rule is the one `@softistx/dicom` ships to the consuming app.
-import {
-	accessionNumberProblem,
-	isPlainDicomText,
-} from '../../../packages/dicom/src/accession';
 import { type Element, encodeWorklistFile } from './dicom-file';
 import type { OrthancClient } from './orthanc';
 import { generateStudyUid, isUid } from './uid';

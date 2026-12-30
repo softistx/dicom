@@ -74,7 +74,7 @@ await cancelWorklistItem(server, 'ACC-2026-0001', { organizationId: 'org-1' });
 ```
 
 - Publishing is idempotent: the same accession number again replaces the entry (one entry, the same `studyInstanceUid`).
-- An accession number must be a DICOM SH of at most 16 printable ASCII characters (no backslash, no surrounding space); `isAccessionNumber()` and `assertAccessionNumber()` check it, and both functions throw `InvalidAccessionNumberError` before any call.
+- An accession number must be a DICOM SH of at most 16 printable ASCII characters (no backslash, no surrounding space); `isAccessionNumber()` and `assertAccessionNumber()` check it, and both functions throw `InvalidAccessionNumberError` before any call. `isPlainDicomText()` checks the character rule alone (printable ASCII, no backslash), for a text attribute of another length.
 - A refusal is a `DicomServerError` with the server's stable `code`, for example `worklist.conflict` (the number belongs to another organisation, or another study UID is given).
 
 ## Imports

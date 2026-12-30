@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect } from 'bun:test';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { StudyReceivedEvent } from '../../../../packages/dicom/src/events';
+import type { StudyReceivedEvent } from '@softistx/dicom';
 import { createApp } from '../app';
 import { SCOPES } from '../auth';
 import { memoryEventsState } from '../events/state';

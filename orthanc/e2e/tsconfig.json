@@ -1,4 +1,10 @@
 {
 	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		// The specs type-check dicom-server sources, which import the package by name.
+		"paths": {
+			"@softistx/dicom": ["../../packages/dicom/src/index.ts"]
+		}
+	},
 	"include": ["**/*.ts"]
 }

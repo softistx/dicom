@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { StudyReceivedEvent } from '../../../../packages/dicom/src/events';
+import type { StudyReceivedEvent } from '@softistx/dicom';
 import { createOrthancClient } from '../orthanc';
 import { createFollower } from './follower';
 import { createOrganizationResolver } from './organization';

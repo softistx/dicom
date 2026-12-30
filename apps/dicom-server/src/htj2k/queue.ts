@@ -1,8 +1,8 @@
+import type { StudyReceivedEvent } from '@softistx/dicom';
 import { bindQueue, defineQueue } from '@softistx/redis';
 import { createLogger } from '@softistx/telemetry';
 import type { RedisClient } from 'bun';
 import { z } from 'zod';
-import type { StudyReceivedEvent } from '../../../../packages/dicom/src/events';
 import type { StudyEventQueue } from '../events/study-events';
 import type { Metrics } from '../metrics';
 import type { Transcoder } from './transcode';

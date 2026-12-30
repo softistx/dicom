@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/useNamingConvention: Orthanc's REST JSON names its fields in PascalCase
 import { createHash } from 'node:crypto';
+import type { DoseReportEvent } from '@softistx/dicom';
 import { createLogger } from '@softistx/telemetry';
-import type { DoseReportEvent } from '../../../../packages/dicom/src/dose';
 import { type OrthancClient, OrthancError } from '../orthanc';
 import { type Item, isRdsr, parseRdsr } from './rdsr';
 import {
