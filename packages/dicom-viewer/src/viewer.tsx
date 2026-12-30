@@ -11,6 +11,7 @@ import {
 import { absoluteRoot } from './dicomweb';
 import { registerSession } from './engine';
 import { formatMeasurement } from './format-measure';
+import { keyImageOf } from './key-image';
 import { keyAction } from './keys';
 import { type AnnotationLike, toMeasurement } from './measurements';
 import { resolveMessages } from './messages';
@@ -284,14 +285,18 @@ export default function DicomViewerView(props: DicomViewerProps) {
 					...(win ? { window: win } : {}),
 				},
 			]);
-			onKeyImageRef.current?.({
-				studyInstanceUid: series.studyInstanceUid,
-				seriesInstanceUid: series.seriesInstanceUid,
-				sopInstanceUid: current.sopInstanceUid,
-				frame: current.frame,
-				...(win ? { windowCenter: win.center, windowWidth: win.width } : {}),
-				image,
-			});
+			onKeyImageRef.current?.(
+				keyImageOf(
+					{
+						studyInstanceUid: series.studyInstanceUid,
+						seriesInstanceUid: series.seriesInstanceUid,
+						sopInstanceUid: current.sopInstanceUid,
+						frame: current.frame,
+					},
+					win,
+					image,
+				),
+			);
 		} catch {
 			props.onError?.({ code: 'unknown', message: messages.keyImageFailed });
 		} finally {
