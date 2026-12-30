@@ -103,6 +103,7 @@
 		{
 			"includes": [
 				"apps/dicom-server/src/config-shape.ts",
+				"apps/dicom-server/src/app-harness.ts",
 				"apps/dicom-server/src/*.spec.ts"
 			],
 			"linter": {
