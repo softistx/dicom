@@ -10,7 +10,7 @@ How an operator adds the imaging stack to a consuming app's host: Orthanc, `dico
 | `dicom-server` | the gateway: tickets, DICOMweb reads, worklist API, events | 0.75 / 1 GB (HTJ2K transcoding: 128 MB encoder tmpfs; `/tmp` tmpfs of 16 MB; import spool in the `dicom-import` volume) | nothing (joins the `app` network) |
 | `redis` | tickets, the event follower's position, queues (append-only file) | 0.15 / 128 MB | nothing |
 | `minio` | the private bucket of the images (console off) | 0.35 / 512 MB | nothing |
-| `minio-init`, `worklists-init` | one-shots: create the bucket, give the index, worklist and import volumes to uid 1000 | 0.1 / 64 MB, 0.1 / 32 MB | nothing |
+| `minio-init`, `worklists-init` | one-shots: create the bucket and the account allowed it only, give the index, worklist and import volumes to uid 1000 | 0.1 / 128 MB, 0.1 / 32 MB | nothing |
 
 In steady state the kit stays under 1.9 vCPU and about 2.7 GB (the two one-shot containers add 0.2 vCPU and 96 MB while they run at start). Healthchecks run every 30 s with `wget`, `redis-cli` or a `/dev/tcp` probe (the images have no `curl`).
 
@@ -41,20 +41,22 @@ To try the stack without the registry, build both images from a checkout: `DICOM
 
 ## Secrets
 
-Every credential is a file; none is in the compose file, the `.env` or `docker inspect` (the services read the files at start and hold the values in their process environment). `deploy/make-secrets.sh <folder>` writes them once (random values, never printed, an existing file is kept):
+Every credential is a file; none is in the compose file, the `.env` or `docker inspect` (the services read the files at start and hold the values in their process environment). `deploy/make-secrets.sh <folder>` writes them once (random values, never printed, an existing file is kept, see the upgrade below for the one exception):
 
 | File | Content | Owner uid | Read by |
 | --- | --- | --- | --- |
 | `orthanc_rest_password` | the one Orthanc REST password (24+ characters) | 1000 | `orthanc`, `dicom-server` |
-| `s3_access_key`, `s3_secret_key` | the bucket account | 1000 | `orthanc`, `dicom-server` |
-| `minio_root_user`, `minio_root_password` | the same account, as MinIO's root | 65532 | `minio` |
-| `mc_config.json` | the same account, in the bucket client's config | 65532 | `minio-init` |
+| `s3_access_key`, `s3_secret_key` | the bucket account: read, write and delete in the bucket, nothing else | 1000 | `orthanc`, `dicom-server`, `minio-init` |
+| `minio_root_user`, `minio_root_password` | MinIO's root account | 65532 | `minio`, `minio-init` (the user name) |
+| `mc_config.json` | the root account, in the bucket client's config | 65532 | `minio-init` |
 
-Folder mode 0700, files 0600. Run the script as root (or `sudo`) so the files go to the uids that read them: `dicom-server` runs as the image's `bun` user (1000), Orthanc as 1000 too (`user:` in the compose file, no capability), MinIO and its client as 65532. As another user the files stay yours and the containers cannot read a 0600 file: fine for a trial with `chmod 0644`, never on a host. `orthanc` and `dicom-server` read `NAME_FILE` variables (`ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE`, `S3_SECRET_KEY_FILE`); a missing or empty file stops the container with a message naming the variable, never its content.
+Folder mode 0700, files 0600. Run the script as root (or `sudo`) so the files go to the uids that read them: `dicom-server` runs as the image's `bun` user (1000), Orthanc as 1000 too (`user:` in the compose file, no capability), MinIO as 65532. `minio-init` runs as root with `DAC_READ_SEARCH` only, to read the files of both. As another user the files stay yours and the containers cannot read a 0600 file: fine for a trial with `chmod 0644`, never on a host. `orthanc` and `dicom-server` read `NAME_FILE` variables (`ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE`, `S3_SECRET_KEY_FILE`); a missing or empty file stops the container with a message naming the variable, never its content.
 
 To rotate, replace the files, then `docker compose up -d --force-recreate`.
 
-**Known limit: the bucket account is MinIO's root account.** Orthanc and `dicom-server` use the same keys as MinIO's root. A separate, bucket-only user needs `mc admin user add`, whose keys go on a command line or a piped stdin, and the bucket client image has no shell to read a secret file. The kit therefore keeps one account; MinIO is on the internal network with no console and no published port. A narrower service account is tracked on the [roadmap](./roadmap.md).
+`minio-init` (`minio-init.sh`, copied with the rest of `deploy/`) creates the bucket, the account of `s3_access_key` and a policy that allows that bucket only, on every `up`. MinIO's root account is used by nothing else.
+
+**A secrets folder made before the account existed** holds the root account in `s3_access_key` and `s3_secret_key`. The stack still starts and `minio-init` warns. To move to the bucket account, run `deploy/make-secrets.sh <folder>` again (it rewrites those two files only, when they are the root account; root keeps its values), then `docker compose up -d --force-recreate`. The root password was known to Orthanc and `dicom-server` until then: rotate `minio_root_password` and `mc_config.json` as well if that matters.
 
 ## WireGuard and the AE allow-list
 

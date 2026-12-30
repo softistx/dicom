@@ -78,6 +78,10 @@ A Vite build of an app that uses the viewer warns that `path`, `fs` (the Corners
 
 A secret file is missing, unreadable or empty (`ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE`, `S3_SECRET_KEY_FILE`). The message never holds the content. See [deploy](./deploy.md#secrets).
 
+### `WARNING: the bucket account is MinIO's root account`
+
+`minio-init` prints it when the secrets folder was made before the services had their own account: `s3_access_key` still holds the root account, and the stack runs with it as before. Run `deploy/make-secrets.sh <folder>` again, then `docker compose up -d --force-recreate`. See [deploy](./deploy.md#secrets).
+
 ### Permission denied reading a secret (Docker Desktop, trial runs)
 
 `make-secrets.sh` writes 0600 files owned by the user who ran it; the containers run as uid 1000 or 65532 and cannot read your file unless you ran the script as root. On a host, run it with `sudo`. For a throwaway trial on Docker Desktop (Mac, Windows), `chmod 0644` the files. The acceptance e2e does the same with its throwaway secrets. Never leave 0644 secrets on a host.

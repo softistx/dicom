@@ -242,6 +242,42 @@ describe('deploy kit', () => {
 		expect(out.stdout).toMatch(/CapEff:\t0{16}/);
 	}, 60_000);
 
+	test("gives the services a bucket account, not MinIO's root", async () => {
+		const read = (name: string) => readFileSync(join(secretsDir, name), 'utf8');
+		expect(read('s3_access_key')).not.toBe(read('minio_root_user'));
+		// `local` is root's alias; `app` is made from the services' keys, on stdin.
+		const script = [
+			'mc --config-dir /mc/app alias set app http://minio:9000 >/dev/null',
+			'mc --config-dir /mc/app ls app/dicom >/dev/null || exit 3',
+			'mc --config-dir /mc/app admin user list app >/dev/null 2>&1 && exit 4',
+			'mc mb --ignore-existing local/other >/dev/null',
+			'mc --config-dir /mc/app ls app/other >/dev/null 2>&1 && exit 5',
+			'exit 0',
+		].join('\n');
+		const proc = Bun.spawn(
+			compose(
+				'run',
+				'--rm',
+				'-T',
+				'--entrypoint',
+				'bash',
+				'minio-init',
+				'-c',
+				script,
+			),
+			{
+				cwd: root,
+				env,
+				stdin: new TextEncoder().encode(
+					`${read('s3_access_key')}\n${read('s3_secret_key')}\n`,
+				),
+				stdout: 'pipe',
+				stderr: 'pipe',
+			},
+		);
+		expect(await proc.exited).toBe(0);
+	}, 60_000);
+
 	test('publishes the DICOM port on the bound address only', async () => {
 		const ports = (
 			await run([
