@@ -12,7 +12,7 @@ The Bun gateway in front of Orthanc (guides for tickets, DICOMweb, worklist, eve
 | `PUT /v1/worklist/{accessionNumber}` | machine token, scope `dicom:worklist` | publishes or replaces a Modality Worklist entry (idempotent), `{ studyInstanceUid }` |
 | `DELETE /v1/worklist/{accessionNumber}` | machine token, scope `dicom:worklist` | removes it (204, also when already gone); `?organizationId=` is required (400 without it), another organisation's entry is a 409 |
 | `GET /v1/dicomweb/*` | `Authorization: DicomTicket <ticket>` | the DICOMweb gateway, see below |
-| `GET /v1/machine/self` | machine token | who the token stands for: `clientId`, `tenant`, `scopes` |
+| `GET /v1/machine/self` | machine token, any scopes or none | who the token stands for: `clientId`, `tenant`, `scopes`. No scope is required on purpose: it returns the caller's own claims only, and serves to diagnose a token that lacks a scope |
 
 `/health` and `/metrics` are never published outside the stack. Every `/v1` route needs a Clavix **machine** token (`client_credentials`) of the configured issuer whose `aud` contains `CLAVIX_AUDIENCE`; a person's token is refused (403 `not_machine`). Routes then require their scope (`dicom:tickets`, `dicom:worklist`, `dicom:import`) with `machineScope(SCOPES.…)` from `src/auth.ts`. Sender-constrained (DPoP) tokens are refused until the consuming app asks for them.
 

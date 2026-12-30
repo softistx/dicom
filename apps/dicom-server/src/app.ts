@@ -153,6 +153,8 @@ export function createApp(deps: AppDependencies) {
 							return reply(answer.status, answer.body);
 						},
 					)
+					// No scope on purpose: it returns the caller's own claims only, and serves
+					// to diagnose a token that lacks a scope (docs/troubleshooting.md).
 					.get('/machine/self', ({ user, reply }) =>
 						reply(200, {
 							clientId: user.clientId,

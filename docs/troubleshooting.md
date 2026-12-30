@@ -6,7 +6,7 @@ Find the message or symptom you see; each entry says when it happens, why, and t
 
 ### `401` on `POST /v1/tickets`, the worklist or the imports
 
-No bearer token, an expired one, or a token of another issuer. `dicom-server` accepts the machine tokens of `CLAVIX_ISSUER` only. Check what the token stands for: `GET /v1/machine/self` returns `clientId`, `tenant` and `scopes`.
+No bearer token, an expired one, or a token of another issuer. `dicom-server` accepts the machine tokens of `CLAVIX_ISSUER` only. Check what the token stands for: `GET /v1/machine/self` returns `clientId`, `tenant` and `scopes`. It asks for no scope on purpose: it returns your token's own claims only, so it also answers a token that lacks the scope you need.
 
 ### `403 not_machine`
 

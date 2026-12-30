@@ -236,6 +236,25 @@ describe('machine routes', () => {
 			scopes: ['dicom:tickets', 'dicom:worklist'],
 		});
 	});
+
+	it('tells a machine token with no scope who it is, and nothing more', async () => {
+		const { app } = build({});
+		const headers = { authorization: `Bearer ${await token({ scope: '' })}` };
+		const response = await app.request('/v1/machine/self', { headers });
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as Record<string, unknown>;
+		expect(Object.keys(body).sort()).toEqual(['clientId', 'scopes', 'tenant']);
+		expect(body['scopes']).toEqual([]);
+		// The same token opens no scoped route.
+		const refused = await app.request('/v1/worklist/A1', {
+			method: 'PUT',
+			headers,
+		});
+		expect(refused.status).toBe(403);
+		expect(((await refused.json()) as { scope: string }).scope).toBe(
+			SCOPES.worklist,
+		);
+	});
 });
 
 describe('required scopes', () => {
