@@ -24,6 +24,7 @@ import { createImportService } from './imports/service';
 import {
 	redisImportLocker,
 	redisImportStore,
+	redisStudyLocker,
 	s3Quarantine,
 } from './imports/store';
 import { createMetrics } from './metrics';
@@ -126,6 +127,7 @@ const events = createStudyEvents({
 const imports = createImportService({
 	store: redisImportStore(redis),
 	locker: redisImportLocker(redis),
+	studyLocker: redisStudyLocker(redis),
 	quarantine: s3Quarantine(objects),
 	orthanc,
 	events,

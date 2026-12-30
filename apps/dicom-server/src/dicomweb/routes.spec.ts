@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, setSystemTime } from 'bun:test';
 import { alxia } from '@softistx/alxia';
 import type { OrthancClient } from '../orthanc';
 import { OrthancError } from '../orthanc';
@@ -94,6 +94,37 @@ const metadata = `studies/${A}/metadata`;
 const frame = `studies/${A}/series/${SERIES}/instances/${INSTANCE}/frames/1`;
 
 describe('a study UID held by two patients', () => {
+	afterEach(() => setSystemTime());
+
+	it('refuses metadata and the archive at once, and frames within a second', async () => {
+		const ambiguous: string[] = [];
+		const t = build(undefined, ambiguous);
+		const view = (await t.issue('view')).ticket;
+		const download = (await t.issue('download')).ticket;
+		expect((await t.get(frame, view)).status).toBe(200);
+		expect((await t.get(frame, view)).status).toBe(200);
+		expect(t.lookups).toEqual([A]);
+
+		// A second patient's study takes the UID.
+		ambiguous.push(A);
+		expect((await t.get(metadata, view)).status).toBe(409);
+		expect((await t.get(`studies/${A}/archive`, download)).status).toBe(409);
+		expect((await t.get(frame, view)).status).toBe(409);
+	});
+
+	it('looks a study up again for frames once its answer is a second old', async () => {
+		const ambiguous: string[] = [];
+		const t = build(undefined, ambiguous);
+		const view = (await t.issue('view')).ticket;
+		const start = Date.now();
+		setSystemTime(new Date(start));
+		expect((await t.get(frame, view)).status).toBe(200);
+		ambiguous.push(A);
+		expect((await t.get(frame, view)).status).toBe(200);
+		setSystemTime(new Date(start + 1001));
+		expect((await t.get(frame, view)).status).toBe(409);
+	});
+
 	it('answers 409 study.ambiguous on every target, and never serves a byte', async () => {
 		const t = build(undefined, [A]);
 		const view = (await t.issue('view')).ticket;

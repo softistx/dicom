@@ -38,7 +38,7 @@ The `studyInstanceUid` you sent already exists in Orthanc for another patient id
 
 ### `409 study.ambiguous`
 
-More than one study in Orthanc carries the UID (two patients share it, usually from a modality or an import before UIDs were remapped), so the gateway and the HTJ2K transcoder refuse to pick one. Imports remap a colliding UID on commit; fix the older studies in Orthanc by giving one of them a new UID.
+More than one study in Orthanc carries the UID (two patients share it, usually from a modality or an import before UIDs were remapped), so the gateway and the HTJ2K transcoder refuse to pick one. A second holder is seen at once, except by frame requests, which may use a lookup up to one second old. Imports remap a colliding UID on commit; fix the older studies in Orthanc by giving one of them a new UID.
 
 ### `413 import.too-large` / `422 import.unreadable`
 
@@ -116,7 +116,7 @@ The `dicom-import` volume must be writable by uid 1000; `worklists-init` fixes i
 
 ### `409 import.busy`
 
-The import is being committed by another call. Wait, then read its status; send the commit again only if the status says it failed. See [import](./import.md).
+The import is being committed by another call, or another import is storing a study with the same UID. Wait, then read the status: if it is `parsed`, send the commit again. A commit whose process died holds its study UIDs for up to 30 minutes. See [import](./import.md).
 
 ### `422 import.unknown-study`
 

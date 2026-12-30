@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { createLogger } from '@softistx/telemetry';
 import { z } from 'zod';
 import { parseArchive } from './archive';
-import { commitImport, STALE_COMMIT_MS } from './commit';
+import { commitImport } from './commit';
+import { STALE_COMMIT_MS } from './commit-study';
 import {
 	type Answer,
 	describe,

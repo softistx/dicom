@@ -16,6 +16,7 @@ import { createWorklistStore } from '../worklist';
 import { readInstanceInfo } from './dicom-read';
 import { createImportService } from './service';
 import {
+	type ImportLocker,
 	memoryImportLocker,
 	memoryImportStore,
 	memoryQuarantine,
@@ -66,7 +67,16 @@ export const settings = () => ({
 	uidRoot: '2.25',
 });
 
-export function setup(overrides: Partial<ReturnType<typeof settings>> = {}) {
+export interface Hooks {
+	/** Runs before the fake Orthanc takes an instance; throwing fails that post. */
+	readonly beforePost?: (bytes: Uint8Array) => Promise<void> | void;
+	readonly studyLocker?: ImportLocker;
+}
+
+export function setup(
+	overrides: Partial<ReturnType<typeof settings>> = {},
+	hooks: Hooks = {},
+) {
 	let clock = 1_800_000_000_000;
 	const store = memoryImportStore();
 	const quarantine = memoryQuarantine();
@@ -79,6 +89,7 @@ export function setup(overrides: Partial<ReturnType<typeof settings>> = {}) {
 	const service = createImportService({
 		store,
 		locker: memoryImportLocker(),
+		studyLocker: hooks.studyLocker ?? memoryImportLocker(),
 		quarantine,
 		orthanc: {
 			async postInstance(bytes) {
@@ -86,6 +97,7 @@ export function setup(overrides: Partial<ReturnType<typeof settings>> = {}) {
 					failPosts -= 1;
 					throw new Error('orthanc down');
 				}
+				await hooks.beforePost?.(bytes);
 				posted.push(bytes);
 				const read = readInstanceInfo(bytes);
 				if (read.ok) {

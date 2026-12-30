@@ -92,9 +92,9 @@ export interface ImportStore {
 	ids(): Promise<readonly string[]>;
 }
 
-/** Serialises the state changes of one import across instances of the server. */
+/** Serialises work on one key (an import, a study UID) across instances of the server. */
 export interface ImportLocker {
-	run<T>(importId: string, work: () => Promise<T>): Promise<T>;
+	run<T>(key: string, work: () => Promise<T>): Promise<T>;
 }
 
 const RECORD_KEY = 'dicom:import:';
@@ -134,6 +134,22 @@ export function redisImportLocker(client: RedisClient): ImportLocker {
 	};
 }
 
+/**
+ * How long a study's lock is held at most. A commit that crashed frees its
+ * studies after this long; it is the lifetime of the "importing" mark too.
+ */
+const STUDY_LEASE_MS = 30 * 60 * 1000;
+
+export function redisStudyLocker(client: RedisClient): ImportLocker {
+	return {
+		run: (studyInstanceUid, work) =>
+			withLock(client, `dicom:import:study:${studyInstanceUid}`, work, {
+				ttl: STUDY_LEASE_MS,
+				wait: 10_000,
+			}),
+	};
+}
+
 export function memoryImportStore(): ImportStore & {
 	readonly records: Map<string, ImportRecord>;
 } {
@@ -154,14 +170,14 @@ export function memoryImportStore(): ImportStore & {
 export function memoryImportLocker(): ImportLocker {
 	const tails = new Map<string, Promise<unknown>>();
 	return {
-		async run(importId, work) {
-			const before = tails.get(importId) ?? Promise.resolve();
+		async run(key, work) {
+			const before = tails.get(key) ?? Promise.resolve();
 			const mine = before.catch(() => undefined).then(work);
-			tails.set(importId, mine);
+			tails.set(key, mine);
 			try {
 				return await mine;
 			} finally {
-				if (tails.get(importId) === mine) tails.delete(importId);
+				if (tails.get(key) === mine) tails.delete(key);
 			}
 		},
 	};

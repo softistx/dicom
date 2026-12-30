@@ -26,6 +26,7 @@ import { createImportService } from '../../apps/dicom-server/src/imports/service
 import {
 	redisImportLocker,
 	redisImportStore,
+	redisStudyLocker,
 	s3Quarantine,
 } from '../../apps/dicom-server/src/imports/store';
 import { dicomFile, zip } from '../../apps/dicom-server/src/imports/testing';
@@ -162,6 +163,7 @@ beforeAll(async () => {
 	const imports = createImportService({
 		store: redisImportStore(redis),
 		locker: redisImportLocker(redis),
+		studyLocker: redisStudyLocker(redis),
 		quarantine: s3Quarantine(objects),
 		orthanc,
 		events: createStudyEvents({
