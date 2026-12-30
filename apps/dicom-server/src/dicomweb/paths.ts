@@ -37,6 +37,24 @@ export type Target =
 	/** The zip of a study. */
 	| { readonly kind: 'archive'; readonly study: string };
 
+/** What a viewer fetches in bursts. */
+export const isFrames = (target: Target): boolean =>
+	target.kind === 'wado' && target.orthancPath.includes('/frames/');
+
+/** Targets whose JSON answer holds retrieve links: searches and metadata. */
+export function carriesLinks(target: Target): boolean {
+	return (
+		target.kind === 'qido' ||
+		(target.kind === 'wado' && target.orthancPath.endsWith('/metadata'))
+	);
+}
+
+/** The audit path: rebuilt from the parsed target, never the request's text. */
+export function pathOf(target: Target): string {
+	if (target.kind === 'archive') return `studies/${target.study}/archive`;
+	return target.orthancPath.slice(ORTHANC_ROOT.length + 1);
+}
+
 /**
  * `rest` is what follows `/v1/dicomweb/`, raw (never decoded). Returns
  * undefined for anything that is not a served path.
@@ -66,8 +84,12 @@ export function parseDicomwebPath(rest: string): Target | undefined {
 
 	const study = parts[1];
 	if (study === undefined || !isUid(study)) return undefined;
+	return parseStudyTail(study, parts.slice(2));
+}
+
+/** What follows `studies/{study}`. */
+function parseStudyTail(study: string, tail: string[]): Target | undefined {
 	const base = `${ORTHANC_ROOT}/studies/${study}`;
-	const tail = parts.slice(2);
 
 	if (tail.length === 0) return undefined; // retrieving a whole study is the archive's job
 	const [t0, t1] = tail;
@@ -89,9 +111,15 @@ export function parseDicomwebPath(rest: string): Target | undefined {
 	if (t0 !== 'series') return undefined;
 	const series = t1;
 	if (series === undefined || !isUid(series)) return undefined;
-	const seriesPath = `${base}/series/${series}`;
-	const afterSeries = tail.slice(2);
+	return parseSeriesTail(study, `${base}/series/${series}`, tail.slice(2));
+}
 
+/** What follows `series/{series}` in a study. */
+function parseSeriesTail(
+	study: string,
+	seriesPath: string,
+	afterSeries: string[],
+): Target | undefined {
 	if (afterSeries.length === 0) return undefined;
 	if (afterSeries.length === 1) {
 		const leaf = afterSeries[0];
@@ -111,8 +139,15 @@ export function parseDicomwebPath(rest: string): Target | undefined {
 	const instance = afterSeries[1];
 	if (instance === undefined || !isUid(instance)) return undefined;
 	const instancePath = `${seriesPath}/instances/${instance}`;
-	const leafParts = afterSeries.slice(2);
+	return parseInstanceTail(study, instancePath, afterSeries.slice(2));
+}
 
+/** What follows `instances/{instance}` in a series. */
+function parseInstanceTail(
+	study: string,
+	instancePath: string,
+	leafParts: string[],
+): Target | undefined {
 	const [l0, l1, l2] = leafParts;
 	if (
 		leafParts.length === 1 &&
