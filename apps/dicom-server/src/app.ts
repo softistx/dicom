@@ -30,6 +30,19 @@ export interface AppDependencies {
 
 const log = createLogger('dicom-server.http');
 
+/** Counts and logs one answered request. */
+function recordRequest(
+	metrics: Metrics,
+	request: { route: string; method: string; status: number },
+	started: number,
+): void {
+	const { route, method, status } = request;
+	const seconds = (performance.now() - started) / 1000;
+	metrics.observeRequest(route, method, status, seconds);
+	// Identifiers only: the route template and the status, never a path value or a body.
+	log.info('request', { route, method, status });
+}
+
 /**
  * The app, built from its dependencies so a spec runs it on fakes with
  * `app.request()`.
@@ -53,20 +66,15 @@ export function createApp(deps: AppDependencies) {
 			.use(async ({ request, route }, next) => {
 				const started = performance.now();
 				const response = await next();
-				const seconds = (performance.now() - started) / 1000;
-				const template = route ?? 'unmatched';
-				metrics.observeRequest(
-					template,
-					request.method,
-					response.status,
-					seconds,
+				recordRequest(
+					metrics,
+					{
+						route: route ?? 'unmatched',
+						method: request.method,
+						status: response.status,
+					},
+					started,
 				);
-				// Identifiers only: the route template and the status, never a path value or a body.
-				log.info('request', {
-					route: template,
-					method: request.method,
-					status: response.status,
-				});
 				return response;
 			})
 			.plugin(

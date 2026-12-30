@@ -1,5 +1,5 @@
 import { afterAll, beforeAll } from 'bun:test';
-import { clavix } from '@softistx/alxia-clavix';
+import { type ClavixVerifier, clavix } from '@softistx/alxia-clavix';
 import { createApp } from './app';
 import { acceptedIssuer } from './auth';
 import { createMetrics } from './metrics';
@@ -21,6 +21,25 @@ export const up = () => true;
 export const down = () => {
 	throw new Error('connection refused to 10.0.0.5');
 };
+
+type Checks = Record<string, () => Promise<unknown> | unknown>;
+
+function buildApp(verifier: ClavixVerifier, checks: Checks) {
+	const metrics = createMetrics();
+	const tickets = createTicketService({ store: memoryStore() });
+	const app = createApp({
+		verifier,
+		metrics,
+		tickets,
+		checks,
+		healthTimeoutMs: 200,
+		worklist: createWorklistStore({
+			directory: '/nonexistent',
+			uidRoot: '2.25',
+		}),
+	});
+	return { app, metrics, tickets };
+}
 
 /**
  * A Clavix issuer on a fake: a local JWKS server and tokens signed with its
@@ -90,22 +109,7 @@ export function fakeClavix() {
 	const verifier = () =>
 		clavix({ issuers: acceptedIssuer(issuer), audience: AUDIENCE });
 
-	function build(checks: Record<string, () => Promise<unknown> | unknown>) {
-		const metrics = createMetrics();
-		const tickets = createTicketService({ store: memoryStore() });
-		const app = createApp({
-			verifier: verifier(),
-			metrics,
-			tickets,
-			checks,
-			healthTimeoutMs: 200,
-			worklist: createWorklistStore({
-				directory: '/nonexistent',
-				uidRoot: '2.25',
-			}),
-		});
-		return { app, metrics, tickets };
-	}
+	const build = (checks: Checks) => buildApp(verifier(), checks);
 
 	return { token, verifier, build };
 }

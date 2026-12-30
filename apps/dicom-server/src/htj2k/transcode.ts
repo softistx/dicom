@@ -56,27 +56,19 @@ interface SeriesView {
 const SAFE_ID = /^[0-9a-f-]{20,64}$/;
 const UID = /^[0-9]+(\.[0-9]+)*$/;
 
-async function run(
+interface StudyWalk {
+	readonly studyInstanceUid: string;
+	readonly series: SeriesView[];
+	readonly previous: Awaited<ReturnType<typeof readManifest>>;
+	readonly signal: AbortSignal | undefined;
+}
+
+/** What a study holds, each new instance transcoded on the way. */
+async function transcodeSeries(
 	options: TranscoderOptions,
-	studyInstanceUid: string,
-	signal: AbortSignal | undefined,
-): Promise<TranscodeResult> {
-	const { orthanc, store } = options;
-	const now = options.now ?? (() => new Date());
-	const hits = await orthanc.lookup(studyInstanceUid);
-	const studies = hits.filter((entry) => entry.Type === 'Study');
-	if (studies.length > 1) {
-		log.warn('study not transcoded, its UID is held by several studies', {
-			study: studyInstanceUid,
-		});
-		return { status: 'ambiguous', code: 'study.ambiguous' };
-	}
-	const hit = studies[0];
-	if (!hit || !SAFE_ID.test(hit.ID)) return { status: 'gone' };
-	const series = await orthanc.getJson<SeriesView[]>(
-		`/studies/${hit.ID}/series?expand`,
-	);
-	const previous = await readManifest(store, studyInstanceUid);
+	{ studyInstanceUid, series, previous, signal }: StudyWalk,
+) {
+	const { orthanc } = options;
 	const instances: Manifest['instances'] = {};
 	const skipped: Manifest['skipped'] = {};
 	let seen = 0;
@@ -121,6 +113,37 @@ async function run(
 			else instances[sop] = { series: seriesUid, frames: outcome.frames };
 		}
 	}
+
+	return { instances, skipped, seen, changed };
+}
+
+async function run(
+	options: TranscoderOptions,
+	studyInstanceUid: string,
+	signal: AbortSignal | undefined,
+): Promise<TranscodeResult> {
+	const { orthanc, store } = options;
+	const now = options.now ?? (() => new Date());
+	const hits = await orthanc.lookup(studyInstanceUid);
+	const studies = hits.filter((entry) => entry.Type === 'Study');
+	if (studies.length > 1) {
+		log.warn('study not transcoded, its UID is held by several studies', {
+			study: studyInstanceUid,
+		});
+		return { status: 'ambiguous', code: 'study.ambiguous' };
+	}
+	const hit = studies[0];
+	if (!hit || !SAFE_ID.test(hit.ID)) return { status: 'gone' };
+	const series = await orthanc.getJson<SeriesView[]>(
+		`/studies/${hit.ID}/series?expand`,
+	);
+	const previous = await readManifest(store, studyInstanceUid);
+	const { instances, skipped, seen, changed } = await transcodeSeries(options, {
+		studyInstanceUid,
+		series,
+		previous,
+		signal,
+	});
 
 	if (!changed && previous && previous.instanceCount === seen)
 		return { status: 'unchanged' };
