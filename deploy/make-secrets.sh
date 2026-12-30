@@ -4,9 +4,9 @@
 # Refuses to overwrite an existing file (rotate by hand, see docs/deploy.md).
 # Values are random and never printed. Files are mode 0600; run as root (or
 # with sudo) so they can be handed to the uids that read them:
-#   1000   dicom-server (the bun user) and the worklist chown
+#   1000   dicom-server (the bun user) and Orthanc
 #   65532  MinIO and its client (Chainguard images)
-# Orthanc runs as root and reads any of them. As a non-root user the files stay
+# As a non-root user the files stay
 # yours (fine for a trial, not for a host).
 set -o errexit -o nounset -o pipefail
 umask 077

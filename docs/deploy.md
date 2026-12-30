@@ -10,7 +10,7 @@ How an operator adds the imaging stack to a consuming app's host: Orthanc, `dico
 | `dicom-server` | the gateway: tickets, DICOMweb reads, worklist API, events | 0.75 / 1 GB (HTJ2K transcoding: 128 MB encoder tmpfs; `/tmp` tmpfs of 16 MB; import spool in the `dicom-import` volume) | nothing (joins the `app` network) |
 | `redis` | tickets, the event follower's position, queues (append-only file) | 0.15 / 128 MB | nothing |
 | `minio` | the private bucket of the images (console off) | 0.35 / 512 MB | nothing |
-| `minio-init`, `worklists-init` | one-shots: create the bucket, fix the owner of the worklist and import volumes | 0.1 / 64 MB, 0.1 / 32 MB | nothing |
+| `minio-init`, `worklists-init` | one-shots: create the bucket, give the index, worklist and import volumes to uid 1000 | 0.1 / 64 MB, 0.1 / 32 MB | nothing |
 
 In steady state the kit stays under 1.9 vCPU and about 2.7 GB (the two one-shot containers add 0.2 vCPU and 96 MB while they run at start). Healthchecks run every 30 s with `wget`, `redis-cli`, `python3` or a `/dev/tcp` probe (the images have no `curl`).
 
@@ -50,7 +50,7 @@ Every credential is a file; none is in the compose file, the `.env` or `docker i
 | `minio_root_user`, `minio_root_password` | the same account, as MinIO's root | 65532 | `minio` |
 | `mc_config.json` | the same account, in the bucket client's config | 65532 | `minio-init` |
 
-Folder mode 0700, files 0600. Run the script as root (or `sudo`) so the files go to the uids that read them: `dicom-server` runs as the image's `bun` user (1000), MinIO and its client as 65532, Orthanc as root. As another user the files stay yours and the containers cannot read a 0600 file: fine for a trial with `chmod 0644`, never on a host. `orthanc` and `dicom-server` read `NAME_FILE` variables (`ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE`, `S3_SECRET_KEY_FILE`); a missing or empty file stops the container with a message naming the variable, never its content.
+Folder mode 0700, files 0600. Run the script as root (or `sudo`) so the files go to the uids that read them: `dicom-server` runs as the image's `bun` user (1000), Orthanc as 1000 too (`user:` in the compose file, no capability), MinIO and its client as 65532. As another user the files stay yours and the containers cannot read a 0600 file: fine for a trial with `chmod 0644`, never on a host. `orthanc` and `dicom-server` read `NAME_FILE` variables (`ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE`, `S3_SECRET_KEY_FILE`); a missing or empty file stops the container with a message naming the variable, never its content.
 
 To rotate, replace the files, then `docker compose up -d --force-recreate`.
 
@@ -80,6 +80,8 @@ DICOM_SERVER_IMAGE=ghcr.io/softistx/dicom-server@sha256:<digest>
 ```
 
 Upgrade: read the release notes, back up (below), change the two digests, `docker compose pull && docker compose up -d`, then check `/health`. Roll back by restoring the previous digests. After the deploy, clean up the old images (below).
+
+**Take the new `deploy/` files with the new images: they move together.** Orthanc now runs as uid 1000 with no capability, and the `worklists-init` one-shot hands the existing `orthanc-db` volume to that uid at start (no manual step; a rollback to a root Orthanc still reads it). The new compose file does not work with an image built before this change. If you bind-mounted your own folder for the index, it ends up owned by 1000.
 
 ### Running the Images workflow
 

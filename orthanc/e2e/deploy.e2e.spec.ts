@@ -226,6 +226,22 @@ describe('deploy kit', () => {
 		expect(write.code).toBe(0);
 	});
 
+	test('runs Orthanc as uid 1000 with no capability', async () => {
+		const out = await run(
+			compose(
+				'exec',
+				'-T',
+				'orthanc',
+				'grep',
+				'-E',
+				'^(Uid|CapEff):',
+				'/proc/1/status',
+			),
+		);
+		expect(out.stdout).toMatch(/Uid:\t1000\t1000/);
+		expect(out.stdout).toMatch(/CapEff:\t0{16}/);
+	}, 60_000);
+
 	test('publishes the DICOM port on the bound address only', async () => {
 		const ports = (
 			await run([

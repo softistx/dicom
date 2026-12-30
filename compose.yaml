@@ -11,6 +11,10 @@ services:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
+      worklists-init:
+        condition: service_completed_successfully
+    # As in deploy: not root, no capability.
+    user: '1000:1000'
     environment:
       ORTHANC_REST_USER: ${ORTHANC_REST_USER:?set ORTHANC_REST_USER in .env}
       ORTHANC_REST_PASSWORD: ${ORTHANC_REST_PASSWORD:?set ORTHANC_REST_PASSWORD in .env}
@@ -32,6 +36,7 @@ services:
     volumes:
       - orthanc-db:/var/lib/orthanc/db
       - orthanc-worklists:/var/lib/orthanc/worklists
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -49,15 +54,16 @@ services:
       start_period: 120s
       start_interval: 2s
 
-  # One-shot: makes the worklist volume writable by dicom-server (uid 1000,
-  # never root at run time). Orthanc only reads it.
+  # One-shot: gives the index and worklist volumes to uid 1000, the user of
+  # Orthanc and dicom-server (neither is root at run time).
   worklists-init:
     build:
       context: .
       dockerfile: apps/dicom-server/Dockerfile
     user: '0:0'
-    entrypoint: ['chown', '1000:1000', '/var/lib/orthanc/worklists']
+    entrypoint: ['chown', '-R', '1000:1000', '/var/lib/orthanc/db', '/var/lib/orthanc/worklists']
     volumes:
+      - orthanc-db:/var/lib/orthanc/db
       - orthanc-worklists:/var/lib/orthanc/worklists
     restart: 'no'
     deploy:

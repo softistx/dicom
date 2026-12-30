@@ -19,6 +19,16 @@ COPY check-secrets.sh /usr/local/bin/check-secrets.sh
 COPY entrypoint-secrets.sh /usr/local/bin/entrypoint-secrets.sh
 COPY healthcheck.py /usr/local/bin/healthcheck.py
 
+# Compose runs Orthanc as uid 1000 with no capability. Its entrypoint would
+# then fail to install the enabled plugins and to write the host id: link the
+# plugins here (this is the fixed set of the ENV above, plus GDCM) and hand
+# /etc/hostid to that uid. A host id is still generated per container.
+RUN cd /usr/share/orthanc \
+    && for lib in libOrthancAwsS3Storage.so libOrthancDicomWeb.so libOrthancGdcm.so libOrthancWorklists.so; do \
+         test -f "plugins-available/$lib" && ln -s "../plugins-available/$lib" "plugins/$lib" || exit 1; \
+       done \
+    && chown 1000:1000 /etc/hostid
+
 # Index (SQLite) and the worklist database live on this volume; the images
 # themselves are in the object store.
 VOLUME ["/var/lib/orthanc/db", "/var/lib/orthanc/worklists"]

@@ -80,7 +80,11 @@ A secret file is missing, unreadable or empty (`ORTHANC_REST_PASSWORD_FILE`, `S3
 
 ### Permission denied reading a secret (Docker Desktop, trial runs)
 
-`make-secrets.sh` writes 0600 files owned by the user who ran it; the containers run as uid 1000, 65532 or root and cannot read your file unless you ran the script as root. On a host, run it with `sudo`. For a throwaway trial on Docker Desktop (Mac, Windows), `chmod 0644` the files. The acceptance e2e does the same with its throwaway secrets. Never leave 0644 secrets on a host.
+`make-secrets.sh` writes 0600 files owned by the user who ran it; the containers run as uid 1000 or 65532 and cannot read your file unless you ran the script as root. On a host, run it with `sudo`. For a throwaway trial on Docker Desktop (Mac, Windows), `chmod 0644` the files. The acceptance e2e does the same with its throwaway secrets. Never leave 0644 secrets on a host.
+
+### Orthanc stops at start with `/etc/hostid: Permission denied`
+
+The compose file runs Orthanc as uid 1000 but the image is older than that change. Pin the Orthanc image of the same release as your `deploy/` files.
 
 ### `docker compose config` warns about a variable
 
