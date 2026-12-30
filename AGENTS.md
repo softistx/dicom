@@ -30,6 +30,8 @@ No Font Awesome Pro sprite, icon file or artwork in any git-tracked file, packed
 - House stack only: `@softistx/redis`, `@softistx/s3`, `@softistx/telemetry`, Clavix machine tokens verified with `@softistx/alxia-clavix/machine`. No API key, no shared secret.
 - Image reads require a per-study ticket and are held to that study. Machine routes (worklist, import, queries) require a machine token.
 - Audit lines and logs carry identifiers (ticket, study, series), never image data or patient names.
+- An import is bound to the machine client that created it (`apps/dicom-server/src/imports/owner.ts`). A Clavix machine token carries no organisation, so `organizationId` is the consuming app's own statement: assumed, **one consuming app per instance**, and that app sends the organisation of its signed-in user. Do not add a route on an import without the owner check.
+- Imported instances reach Orthanc through `storeStudy` (`apps/dicom-server/src/imports/commit-study.ts`) only: it holds the Redis lock on the original study UID from the check for another patient to the last post. A post outside it can put two patients on one UID.
 - Originals are never altered; derived data (HTJ2K frames, imports in quarantine) lives beside them in object storage.
 - Every compose service sets `deploy.resources.limits`; one instance per consuming app, in its stack.
 

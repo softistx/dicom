@@ -1,7 +1,7 @@
+import { STUDY_RECEIVED_QUEUE } from '@softistx/dicom';
 import { bindQueue, defineQueue } from '@softistx/redis';
 import type { RedisClient } from 'bun';
 import { z } from 'zod';
-import { STUDY_RECEIVED_QUEUE } from '../../../../packages/dicom/src/events';
 import type { StudyEventQueue } from './study-events';
 
 const nullableString = z.string().nullable();

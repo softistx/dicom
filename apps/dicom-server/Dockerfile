@@ -31,7 +31,8 @@ COPY packages/dicom/package.json packages/dicom/package.json
 COPY packages/dicom-viewer/package.json packages/dicom-viewer/package.json
 RUN bun install --frozen-lockfile --production --filter @softistx/dicom-server
 COPY apps/dicom-server/src apps/dicom-server/src
-# The contract types and the accession-number rule are shared with the consuming app's helpers (imported by path).
+# The contract types and the accession-number rule are shared with the consuming app's helpers:
+# `@softistx/dicom`, bundled from its sources (tsconfig `paths`), so it is not built here.
 COPY packages/dicom/src packages/dicom/src
 COPY apps/dicom-server/tsconfig.json apps/dicom-server/tsconfig.json
 RUN cd apps/dicom-server && bun run ../../build.ts

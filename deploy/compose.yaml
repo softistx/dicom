@@ -35,6 +35,10 @@ services:
         condition: service_healthy
       minio-init:
         condition: service_completed_successfully
+      worklists-init:
+        condition: service_completed_successfully
+    # Not root: the uid that owns the secret files and the volumes.
+    user: '1000:1000'
     environment:
       ORTHANC_REST_USER: ${ORTHANC_REST_USER:-dicom-server}
       ORTHANC_REST_PASSWORD_FILE: /run/secrets/orthanc_rest_password
@@ -61,6 +65,7 @@ services:
     volumes:
       - orthanc-db:/var/lib/orthanc/db
       - orthanc-worklists:/var/lib/orthanc/worklists:ro
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -68,28 +73,30 @@ services:
         limits:
           cpus: '0.6'
           memory: 1G
-    # The bundle has python3, neither curl nor wget: GET /system with the REST account.
+    # The test is the image's own (orthanc/healthcheck.sh); only its timings here.
     healthcheck:
-      test: ['CMD', 'python3', '/usr/local/bin/healthcheck.py']
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 120s
       start_interval: 2s
 
-  # One-shot: makes the worklist and import volumes writable by dicom-server
-  # (uid 1000, never root at run time). Orthanc only reads the worklists.
+  # One-shot: gives the index, worklist and import volumes to uid 1000, the user
+  # of Orthanc and dicom-server (neither is root at run time). It also takes over
+  # an index an earlier, root Orthanc wrote.
   worklists-init:
     image: ${DICOM_SERVER_IMAGE:?pin DICOM_SERVER_IMAGE as ghcr.io/softistx/dicom-server@sha256:<digest>}
     user: '0:0'
-    entrypoint: ['chown', '1000:1000', '/var/lib/orthanc/worklists', '/import']
+    entrypoint: ['chown', '-R', '1000:1000', '/var/lib/orthanc/db', '/var/lib/orthanc/worklists', '/import']
     volumes:
+      - orthanc-db:/var/lib/orthanc/db
       - orthanc-worklists:/var/lib/orthanc/worklists
       - dicom-import:/import
     restart: 'no'
     network_mode: none
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    # DAC_READ_SEARCH: to walk folders uid 1000 already owns, on a later run.
+    cap_add: [CHOWN, DAC_READ_SEARCH]
     security_opt:
       - no-new-privileges:true
     deploy:
@@ -246,33 +253,47 @@ services:
       start_period: 10s
       start_interval: 2s
 
-  # One-shot: creates the private bucket and exits. The client has no shell, so
-  # it reads its server and keys from a config file (a secret), not from env.
+  # One-shot: the private bucket and the app's account, allowed that bucket only
+  # (minio-init.sh), then exits. The MinIO server image ships the client and a
+  # shell. Root's keys come from the client's config file, the app's from their
+  # secret files: nothing is in the environment or on a command line.
   minio-init:
-    image: cgr.dev/chainguard/minio-client@sha256:59f1924e417b6fcfdc0aca321e3bdebe8a56fd0efa7da80037d5eb65a203d687
+    image: cgr.dev/chainguard/minio@sha256:268d68a2a3b6fc65f905a61f84d7eab6345ce6bff14f551e2b028ec31e6a1341
     depends_on:
       minio:
         condition: service_healthy
+    # Root, with one capability: to read files of both uids (65532 and 1000).
+    user: '0:0'
+    entrypoint: ['bash', '/init/minio-init.sh']
     environment:
       MC_CONFIG_DIR: /mc
-    command: ['--config-dir', '/mc', 'mb', '--ignore-existing', 'local/${S3_BUCKET:-dicom}']
+      S3_BUCKET: ${S3_BUCKET:-dicom}
+      S3_ACCESS_KEY_FILE: /run/secrets/s3_access_key
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+      MINIO_ROOT_USER_FILE: /run/secrets/minio_root_user
+    volumes:
+      - ./minio-init.sh:/init/minio-init.sh:ro
     secrets:
       - source: mc_config
         target: /mc/config.json
+      - s3_access_key
+      - s3_secret_key
+      - minio_root_user
     # mc writes its state beside the config: a private scratch folder for it.
     tmpfs:
-      - /mc:uid=65532,mode=0700
+      - /mc:mode=0700
     networks:
       - backend
     restart: 'no'
     cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
     security_opt:
       - no-new-privileges:true
     deploy:
       resources:
         limits:
           cpus: '0.1'
-          memory: 64M
+          memory: 128M
 
 networks:
   backend:

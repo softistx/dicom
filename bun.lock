@@ -19,6 +19,7 @@
         "@softistx/alxia": "^0.29.2",
         "@softistx/alxia-clavix": "^0.15.0",
         "@softistx/alxia-jwt": "^0.11.0",
+        "@softistx/dicom": "workspace:^",
         "@softistx/redis": "^0.24.4",
         "@softistx/s3": "^0.13.3",
         "@softistx/telemetry": "^0.5.1",

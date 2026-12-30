@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { StudyReceivedEvent } from '../../../../packages/dicom/src/events';
+import type { StudyReceivedEvent } from '@softistx/dicom';
 import { createOrthancClient } from '../orthanc';
 import { createFollower } from './follower';
 import { createOrganizationResolver } from './organization';
@@ -297,6 +297,58 @@ describe('study events', () => {
 			down = false;
 			expect(await follower.runOnce()).toBe(1);
 			expect(queue.jobs.size).toBe(1);
+		});
+	});
+
+	it('keeps polling after a failed read, and picks up again after a stop', async () => {
+		await withWorklist({}, async (dir) => {
+			const changes = [stable(1)];
+			let down = true;
+			const orthanc = fakeOrthanc(
+				{ s1: { accession: 'A', instances: 1 } },
+				changes,
+				{ failOn: () => down },
+			);
+			const { state, queue } = setup(dir, orthanc);
+			let passes = 0;
+			let drained = Promise.withResolvers<void>();
+			const follower = createFollower({
+				orthanc,
+				state,
+				events: createStudyEvents({
+					queue: queue.queue,
+					state,
+					now: () => new Date('2026-12-14T15:00:00Z'),
+				}),
+				organizations: createOrganizationResolver({
+					worklistDirectory: dir,
+					aeOrganizations: {},
+				}),
+				sleep: async () => {
+					passes += 1;
+					if (passes === 1) down = false;
+					else drained.resolve();
+					await Bun.sleep(1);
+				},
+			});
+
+			follower.start();
+			await drained.promise;
+			await follower.stop();
+			expect(queue.jobs.size).toBe(1);
+			expect(await state.getSince()).toBe(1);
+
+			// Stopped: nothing is read until it is started again.
+			changes.push(stable(2));
+			const before = passes;
+			await Bun.sleep(5);
+			expect(passes).toBe(before);
+
+			drained = Promise.withResolvers<void>();
+			follower.start();
+			await drained.promise;
+			await follower.stop();
+			expect(await state.getSince()).toBe(2);
 		});
 	});
 

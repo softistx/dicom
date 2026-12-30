@@ -52,7 +52,9 @@ describe('createHtj2kServer', () => {
 		expect(answer?.contentType).toMatch(
 			/^multipart\/related; type="image\/jphc"; boundary=dicom-[0-9a-f-]+; transfer-syntax=1\.2\.840\.10008\.1\.2\.4\.202$/,
 		);
-		const text = new TextDecoder('latin1').decode(answer?.body);
+		const text = new TextDecoder('latin1').decode(
+			await new Response(answer?.body).arrayBuffer(),
+		);
 		expect(text).toContain(
 			'Content-Type: image/jphc; transfer-syntax=1.2.840.10008.1.2.4.202',
 		);
@@ -106,6 +108,32 @@ describe('createHtj2kServer', () => {
 		expect(
 			await failing.serve({ orthancPath: path('1'), accept: ACCEPT }),
 		).toBeUndefined();
+		expect(counts.at(-1)).toBe('error');
+	});
+
+	it('reads one frame at a time, and cuts the answer off when one disappears', async () => {
+		const store = await seeded();
+		const read: string[] = [];
+		const server = createHtj2kServer({
+			store: {
+				...store,
+				bytes: (key) => {
+					read.push(key);
+					return store.bytes(key);
+				},
+			},
+			metrics: metrics as never,
+		});
+		const answer = await server.serve({
+			orthancPath: path('1,2'),
+			accept: ACCEPT,
+		});
+		// The manifest and the first frame only.
+		expect(read).toHaveLength(2);
+		store.objects.delete(frameKey(STUDY, SERIES, INSTANCE, 2));
+		await expect(new Response(answer?.body).arrayBuffer()).rejects.toThrow(
+			'disappeared',
+		);
 		expect(counts.at(-1)).toBe('error');
 	});
 

@@ -20,6 +20,8 @@ export interface ImportSettings {
 export interface ImportContext {
 	readonly store: ImportStore;
 	readonly locker: ImportLocker;
+	/** Serialises the commits that store the same original study UID. */
+	readonly studyLocker: ImportLocker;
 	readonly quarantine: Quarantine;
 	readonly orthanc: Pick<OrthancClient, 'postInstance' | 'lookup' | 'getJson'>;
 	readonly events: StudyEvents;
@@ -37,7 +39,8 @@ export const messages = {
 	'import.ticket': 'The upload ticket is not valid.',
 	'import.ticket-expired': 'The upload ticket has expired.',
 	'import.state': 'The import is not in a state that allows this.',
-	'import.busy': 'The import is being committed; try again later.',
+	'import.busy':
+		'The import or one of its studies is being committed; try again later.',
 	'import.aborted': 'The import was aborted.',
 	'import.too-large': 'The archive is larger than the import allows.',
 	'import.unreadable': 'The archive cannot be read as DICOM files.',

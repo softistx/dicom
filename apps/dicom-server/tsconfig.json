@@ -1,7 +1,12 @@
 {
 	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
-		"noEmit": true
+		"noEmit": true,
+		// The workspace package, read from its sources: no build of it is needed
+		// to run, test or bundle the app.
+		"paths": {
+			"@softistx/dicom": ["../../packages/dicom/src/index.ts"]
+		}
 	},
 	"include": ["src"]
 }

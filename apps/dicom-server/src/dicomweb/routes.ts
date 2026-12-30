@@ -8,6 +8,13 @@ import {
 } from '../orthanc';
 import type { TicketRecord, TicketService } from '../tickets/tickets';
 import { type AuditSink, logAudit } from './audit';
+import {
+	BUFFERED_AT_ONCE,
+	createSlots,
+	MAX_SEARCH_BYTES,
+	readLimited,
+	rewritten,
+} from './buffer';
 import { rewriteLinks } from './links';
 import { ORTHANC_ROOT, parseDicomwebPath, type Target } from './paths';
 import { sanitizeQido } from './query';
@@ -24,8 +31,8 @@ export interface DicomwebDeps {
 
 const log = createLogger('dicom-server.dicomweb');
 
-/** A search answer is held in memory to be merged: bounded, it is metadata only. */
-const MAX_SEARCH_BYTES = 32 * 1024 * 1024;
+/** How long a buffered answer may take to arrive, when no timeout is configured. */
+const BODY_DEADLINE_MS = 120_000;
 const PREFIX = '/v1/dicomweb/';
 
 const messages = {
@@ -67,6 +74,7 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 	const audit = deps.audit ?? logAudit;
 	const timeoutMs = deps.timeoutMs;
 	const studies = studyLookup(deps.orthanc, timeoutMs);
+	const hold = createSlots(BUFFERED_AT_ONCE);
 
 	return definePlugin()((app) =>
 		app.all('/*', async ({ request, reply, set }) => {
@@ -129,30 +137,41 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 
 			try {
 				// Orthanc keys a study by (PatientID, UID): more than one holder is never served.
+				let found: readonly OrthancLookupHit[] = [];
 				if (target.study !== undefined) {
-					const found = await studies(target.study);
+					found = await studies(target.study, { recent: isFrames(target) });
 					if (found.length > 1) {
 						done(409, 0, 'error', auditPath);
 						return fail(409, 'study.ambiguous');
 					}
 				}
-				if (target.kind === 'qido' && target.study === undefined)
-					return await searchTicketStudies({
-						deps,
-						studies,
-						timeoutMs,
-						record,
-						target,
-						request,
-						reply,
-						set,
-						fail,
-						done: (status, bytes) => done(status, bytes, 'complete', auditPath),
-					});
+				if (target.kind === 'qido' && target.study === undefined) {
+					let release: (() => void) | undefined;
+					try {
+						return await searchTicketStudies({
+							deps,
+							studies,
+							timeoutMs,
+							record,
+							target,
+							request,
+							reply,
+							set,
+							fail,
+							done: (status, bytes) =>
+								done(status, bytes, 'complete', auditPath),
+							hold: async () => {
+								release ??= await hold(request.signal);
+							},
+						});
+					} finally {
+						release?.();
+					}
+				}
 
 				let upstreamPath: string;
 				if (target.kind === 'archive') {
-					const hit = (await studies(target.study))[0];
+					const hit = found[0];
 					if (!hit || !/^[0-9a-f-]{20,64}$/.test(hit.ID))
 						return fail(404, 'study.not-found');
 					upstreamPath = `/studies/${hit.ID}/media`;
@@ -183,8 +202,12 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 						set.headers.set('cache-control', 'private, no-store');
 						set.headers.set('x-content-type-options', 'nosniff');
 						set.headers.set('content-type', stored.contentType);
-						done(200, stored.body.length, 'complete', auditPath);
-						return reply(200, stored.body);
+						return reply(
+							200,
+							metered(stored.body, (bytes, outcome) =>
+								done(200, bytes, outcome, auditPath),
+							),
+						);
 					}
 				}
 
@@ -234,18 +257,15 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 						return fail(502, 'dicomweb.upstream');
 					}
 					// Metadata only (bounded): its retrieve links leave Orthanc's origin.
-					const text = await readLimited(upstream);
-					let json: unknown;
-					try {
-						json = text === undefined ? undefined : JSON.parse(text);
-					} catch {
-						json = undefined;
-					}
-					if (json === undefined || !rewriteLinks(json)) {
+					const release = await hold(request.signal);
+					const body = await rewritten(
+						upstream,
+						timeoutMs ?? BODY_DEADLINE_MS,
+					).finally(release);
+					if (body === undefined) {
 						done(502, 0, 'error', auditPath);
 						return fail(502, 'dicomweb.upstream');
 					}
-					const body = JSON.stringify(json);
 					done(200, Buffer.byteLength(body), 'complete', auditPath);
 					return reply(200, body, {
 						headers: {
@@ -300,34 +320,43 @@ export const dicomwebRoutes = (deps: DicomwebDeps) => {
 };
 
 /**
- * The Study hits Orthanc holds for a UID, remembered for a few seconds so that
- * a viewer's burst of frame requests costs one lookup, not one each.
+ * The Study hits Orthanc holds for a UID. They are asked again on every request,
+ * except frames: a viewer's burst of them may reuse an answer up to one second
+ * old, so that it costs one lookup, not one each. Anything older could keep
+ * serving a UID that a second patient's study has just taken.
  */
 function studyLookup(
 	orthanc: Pick<OrthancClient, 'lookup'>,
 	timeoutMs: number | undefined,
 ) {
-	const TtlMs = 5000;
+	const TtlMs = 1000;
 	const MaxEntries = 1000;
 	const cache = new Map<
 		string,
 		{ readonly until: number; readonly hits: readonly OrthancLookupHit[] }
 	>();
-	return async (uid: string): Promise<readonly OrthancLookupHit[]> => {
+	return async (
+		uid: string,
+		options: { readonly recent?: boolean } = {},
+	): Promise<readonly OrthancLookupHit[]> => {
 		const now = Date.now();
 		const cached = cache.get(uid);
-		if (cached && cached.until > now) return cached.hits;
+		if (options.recent && cached && cached.until > now) return cached.hits;
 		const hits = (
 			await orthanc.lookup(uid, { ...(timeoutMs ? { timeoutMs } : {}) })
 		).filter((entry) => entry.Type === 'Study');
 		// An empty answer is never kept: a study stored a moment later must be found.
-		if (hits.length > 0) {
+		if (hits.length === 0) cache.delete(uid);
+		else {
 			if (cache.size >= MaxEntries) cache.clear();
 			cache.set(uid, { until: now + TtlMs, hits });
 		}
 		return hits;
 	};
 }
+
+const isFrames = (target: Target): boolean =>
+	target.kind === 'wado' && target.orthancPath.includes('/frames/');
 
 /** Targets whose JSON answer holds retrieve links: searches and metadata. */
 function carriesLinks(target: Target): boolean {
@@ -427,6 +456,8 @@ interface SearchContext {
 	// biome-ignore lint/suspicious/noExplicitAny: same
 	readonly fail: (status: ErrorStatus, code: Code) => any;
 	readonly done: (status: number, bytes: number) => void;
+	/** Called before the first answer is read into memory. */
+	readonly hold: () => Promise<void>;
 }
 
 /**
@@ -467,7 +498,8 @@ async function searchTicketStudies(ctx: SearchContext) {
 			ctx.done(502, 0);
 			return ctx.fail(502, 'dicomweb.upstream');
 		}
-		const text = await readLimited(upstream);
+		await ctx.hold();
+		const text = await readLimited(upstream, ctx.timeoutMs ?? BODY_DEADLINE_MS);
 		if (text === undefined) {
 			ctx.done(502, 0);
 			return ctx.fail(502, 'dicomweb.upstream');
@@ -503,22 +535,4 @@ async function searchTicketStudies(ctx: SearchContext) {
 	return ctx.reply(200, body, {
 		headers: { 'content-type': 'application/dicom+json' },
 	});
-}
-
-async function readLimited(response: Response): Promise<string | undefined> {
-	if (!response.body) return '';
-	const reader = response.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > MAX_SEARCH_BYTES) {
-			await reader.cancel().catch(() => undefined);
-			return undefined;
-		}
-		chunks.push(value);
-	}
-	return Buffer.concat(chunks).toString('utf8');
 }

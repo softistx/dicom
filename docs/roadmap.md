@@ -8,7 +8,6 @@ Nothing in flight: version 1.0 of both packages is released from what is listed 
 
 ## Next
 
-- A bucket-only MinIO account for the app, separate from MinIO's root account (needs a way to give the bucket client a key without a command line).
 - Smaller source files: the viewer's `viewer.tsx` and `dicom-server`'s import service are split by responsibility, and a few helpers get their own unit specs.
 - A Claude Code plugin for the packages, once a second app uses them.
 
@@ -26,6 +25,7 @@ Nothing in flight: version 1.0 of both packages is released from what is listed 
 
 ## Shipped
 
+- The deploy kit gives the imaging services a MinIO account allowed their bucket only, never its root account ([guide](./deploy.md#secrets)).
 - Tickets: `POST /v1/tickets` and revoke, opaque, per-study, scoped `view` or `download`, with a client in `@softistx/dicom` ([guide](./tickets.md)).
 - The BFF relay `createDicomRelay` for the consuming app's route ([guide](./bff-relay.md)).
 - A Modality Worklist API and accession-number helpers ([guide](./worklist.md)).

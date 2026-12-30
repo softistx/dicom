@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { StudyReceivedEvent } from '../../../../packages/dicom/src/events';
+import type { StudyReceivedEvent } from '@softistx/dicom';
 import {
 	defineHtj2kQueue,
 	HTJ2K_QUEUE,

@@ -128,3 +128,27 @@ describe('importUploadRequest', () => {
 		});
 	});
 });
+
+describe('imports scoped to an organisation', () => {
+	it('names the organisation on get, commit and abort', async () => {
+		const { api, seen } = client((request) =>
+			request.method === 'DELETE'
+				? new Response(null, { status: 204 })
+				: Response.json({}),
+		);
+		const scope = { organizationId: 'org/1 &' };
+		await api.imports.get(ID, scope);
+		await api.imports.commit(
+			ID,
+			{ studyInstanceUids: ['1.2'], patient: { id: 'P' } },
+			scope,
+		);
+		await api.imports.abort(ID, scope);
+		const query = '?organizationId=org%2F1%20%26';
+		expect(seen.map((request) => request.url)).toEqual([
+			`https://dicom.example/v1/imports/${ID}${query}`,
+			`https://dicom.example/v1/imports/${ID}/commit${query}`,
+			`https://dicom.example/v1/imports/${ID}${query}`,
+		]);
+	});
+});

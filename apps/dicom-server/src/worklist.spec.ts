@@ -15,7 +15,7 @@ import {
 	InvalidAccessionNumberError,
 	publishWorklistItem,
 	type WorklistItem,
-} from '../../../packages/dicom/src';
+} from '@softistx/dicom';
 import { createApp } from './app';
 import { SCOPES } from './auth';
 import { createMetrics } from './metrics';

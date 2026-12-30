@@ -52,6 +52,7 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   `416 dicomweb.range`; `400 dicomweb.bad-query`, `dicomweb.bad-header` or `dicomweb.rejected`;
   `502 dicomweb.upstream` and `504 dicomweb.timeout` when Orthanc does not answer correctly; `409 study.ambiguous`
   when more than one study in Orthanc carries the UID (two patients share it), on every route including the archive.
+  A second holder is seen at once, except by frame requests, which may use a lookup up to one second old.
 
 **Modality Worklist**
 
@@ -105,8 +106,13 @@ What the consuming app needs from `softistx/dicom`. **A change to this contract 
   study UID under another patient id, commit stores the study under new Study, Series and SOP UIDs (under
   `DICOM_UID_ROOT`, the same for every instance of the import and for a retry) and keeps the originals in Original
   Attributes Sequence; `studyInstanceUid` is then the new UID and `originalStudyInstanceUid` the one it came with, in
-  the commit answer and the import status (the event carries the new UID only). Studies not chosen are discarded. A commit that failed part-way
+  the commit answer and the import status (the event carries the new UID only). References to the old UIDs inside
+  sequences (SR, KO, PR, SEG, RT) are not rewritten. One commit at a time stores a given study UID; another one
+  answers `409 import.busy`. Studies not chosen are discarded. A commit that failed part-way
   can be sent again; a committed import answers the same result.
+- An import belongs to the machine client that created it (the token's `client_id`). `GET`, `commit` and `DELETE`
+  from another client answer `404 import.not-found`, as for an unknown id. The three calls take an optional
+  `?organizationId=`: a value other than the creation's answers the same 404.
 - `DELETE /v1/imports/{importId}` aborts and removes every file. An import not committed is purged 24 h after its
   creation (`IMPORT_RETENTION_SECONDS`), whatever its state.
 - Errors are `{ code, message }`: `import.request`, `import.not-found`, `import.ticket`, `import.ticket-expired`,

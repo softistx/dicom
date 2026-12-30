@@ -1,7 +1,7 @@
+import { DOSE_REPORT_QUEUE } from '@softistx/dicom';
 import { bindQueue, defineQueue } from '@softistx/redis';
 import type { RedisClient } from 'bun';
 import { z } from 'zod';
-import { DOSE_REPORT_QUEUE } from '../../../../packages/dicom/src/dose';
 import type { DoseEventQueue } from './dose-reports';
 
 const nullableString = z.string().nullable();

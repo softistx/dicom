@@ -7,6 +7,7 @@ export {
 	assertAccessionNumber,
 	InvalidAccessionNumberError,
 	isAccessionNumber,
+	isPlainDicomText,
 } from './accession';
 export {
 	consumeDoseReport,

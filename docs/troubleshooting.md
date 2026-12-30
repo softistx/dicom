@@ -38,7 +38,7 @@ The `studyInstanceUid` you sent already exists in Orthanc for another patient id
 
 ### `409 study.ambiguous`
 
-More than one study in Orthanc carries the UID (two patients share it, usually from a modality or an import before UIDs were remapped), so the gateway and the HTJ2K transcoder refuse to pick one. Imports remap a colliding UID on commit; fix the older studies in Orthanc by giving one of them a new UID.
+More than one study in Orthanc carries the UID (two patients share it, usually from a modality or an import before UIDs were remapped), so the gateway and the HTJ2K transcoder refuse to pick one. A second holder is seen at once, except by frame requests, which may use a lookup up to one second old. Imports remap a colliding UID on commit; fix the older studies in Orthanc by giving one of them a new UID.
 
 ### `413 import.too-large` / `422 import.unreadable`
 
@@ -78,9 +78,17 @@ A Vite build of an app that uses the viewer warns that `path`, `fs` (the Corners
 
 A secret file is missing, unreadable or empty (`ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE`, `S3_SECRET_KEY_FILE`). The message never holds the content. See [deploy](./deploy.md#secrets).
 
+### `WARNING: the bucket account is MinIO's root account`
+
+`minio-init` prints it when the secrets folder was made before the services had their own account: `s3_access_key` still holds the root account, and the stack runs with it as before. Run `deploy/make-secrets.sh <folder>` again, then `docker compose up -d --force-recreate`. See [deploy](./deploy.md#secrets).
+
 ### Permission denied reading a secret (Docker Desktop, trial runs)
 
-`make-secrets.sh` writes 0600 files owned by the user who ran it; the containers run as uid 1000, 65532 or root and cannot read your file unless you ran the script as root. On a host, run it with `sudo`. For a throwaway trial on Docker Desktop (Mac, Windows), `chmod 0644` the files. The acceptance e2e does the same with its throwaway secrets. Never leave 0644 secrets on a host.
+`make-secrets.sh` writes 0600 files owned by the user who ran it; the containers run as uid 1000 or 65532 and cannot read your file unless you ran the script as root. On a host, run it with `sudo`. For a throwaway trial on Docker Desktop (Mac, Windows), `chmod 0644` the files. The acceptance e2e does the same with its throwaway secrets. Never leave 0644 secrets on a host.
+
+### Orthanc stops at start with `/etc/hostid: Permission denied`
+
+The compose file runs Orthanc as uid 1000 but the image is older than that change. Pin the Orthanc image of the same release as your `deploy/` files.
 
 ### `docker compose config` warns about a variable
 
@@ -96,7 +104,7 @@ The upload ticket is wrong, missing, expired (`IMPORT_TICKET_TTL_SECONDS`, 1 h) 
 
 ### `404 import.not-found`
 
-No such import: wrong id, aborted, or purged after `IMPORT_RETENTION_SECONDS` (24 h) without a commit. Start a new import.
+No such import: wrong id, aborted, or purged after `IMPORT_RETENTION_SECONDS` (24 h) without a commit. The same answer is given for an import that is not yours: the token's `client_id` is not the one that created it, the `organizationId` of the query is not the one of creation, or it was staged by a server that did not record its client yet. Call with the client that created it, or start a new import. See [who may use an import](./import.md#who-may-use-an-import).
 
 ### `409 import.state` / `409 import.aborted`
 
@@ -116,7 +124,7 @@ The `dicom-import` volume must be writable by uid 1000; `worklists-init` fixes i
 
 ### `409 import.busy`
 
-The import is being committed by another call. Wait, then read its status; send the commit again only if the status says it failed. See [import](./import.md).
+The import is being committed by another call, or another import is storing a study with the same UID. Wait, then read the status: if it is `parsed`, send the commit again. A commit whose process died holds its study UIDs for up to 30 minutes. See [import](./import.md).
 
 ### `422 import.unknown-study`
 

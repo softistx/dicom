@@ -11,8 +11,8 @@ The hardened Orthanc image (slice 1 of [docs/plan.md](../docs/plan.md)): built `
 | REST and DICOMweb | Port 8042, never published. Basic auth with one account (`ORTHANC_REST_USER` / `ORTHANC_REST_PASSWORD`) used by `dicom-server` only; WADO-URI off. STOW and every write route are reachable only with that account, on the internal network: nothing outside the stack can call them, and `dicom-server` serves no STOW. |
 | DICOM | Port 4242, the only published port: bound to `127.0.0.1` locally and to the tunnel interface in deploy. Only the AE titles of `ACCEPTED_AE_TITLES` (Orthanc's `DicomModalities`: `{"name": ["AET", "<IP address>", port]}`) are served, from their declared IP (Orthanc compares addresses, it does not resolve names), and the called AE title must be `ORTHANC_AET`. `{}` accepts none. |
 | Start-up | `check-secrets.sh` refuses to start on a missing or weak password (24+ characters), a missing S3 secret or a missing AE list. |
-| Health | `healthcheck.py` (`GET /system` with the account), every 30 s. The bundle has python3 but no curl or wget. |
-| Limits | 1 CPU and 1 GB in compose, `no-new-privileges`. The container runs as root (the bundle's default; dropping all capabilities stopped it from starting). |
+| Health | `healthcheck.sh` (`GET /system` with the account over `/dev/tcp`), every 30 s. The bundle has no curl or wget. |
+| Limits | 1 CPU and 1 GB in compose, `no-new-privileges`. Compose runs it as uid 1000 with every capability dropped. The image links its four plugins (DICOMweb, S3, Worklists, GDCM) at build time and lets uid 1000 write `/etc/hostid`: enabling another plugin by environment needs an image change. |
 
 Credentials come from the environment (a deploy's secret file feeding it); nothing is committed. See `.env.example`.
 

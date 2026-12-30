@@ -17,7 +17,17 @@ ENV DICOM_WEB_PLUGIN_ENABLED=true \
 COPY orthanc.json /etc/orthanc/orthanc.json
 COPY check-secrets.sh /usr/local/bin/check-secrets.sh
 COPY entrypoint-secrets.sh /usr/local/bin/entrypoint-secrets.sh
-COPY healthcheck.py /usr/local/bin/healthcheck.py
+COPY healthcheck.sh /usr/local/bin/healthcheck.sh
+
+# Compose runs Orthanc as uid 1000 with no capability. Its entrypoint would
+# then fail to install the enabled plugins and to write the host id: link the
+# plugins here (this is the fixed set of the ENV above, plus GDCM) and hand
+# /etc/hostid to that uid. A host id is still generated per container.
+RUN cd /usr/share/orthanc \
+    && for lib in libOrthancAwsS3Storage.so libOrthancDicomWeb.so libOrthancGdcm.so libOrthancWorklists.so; do \
+         test -f "plugins-available/$lib" && ln -s "../plugins-available/$lib" "plugins/$lib" || exit 1; \
+       done \
+    && chown 1000:1000 /etc/hostid
 
 # Index (SQLite) and the worklist database live on this volume; the images
 # themselves are in the object store.
@@ -32,4 +42,4 @@ ENTRYPOINT ["/usr/local/bin/entrypoint-secrets.sh"]
 CMD ["/tmp/orthanc.json"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD ["python3", "/usr/local/bin/healthcheck.py"]
+  CMD ["bash", "/usr/local/bin/healthcheck.sh"]

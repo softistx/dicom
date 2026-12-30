@@ -6,6 +6,13 @@ import type { ImportService } from './service';
 /** The JSON routes carry a few hundred bytes at most. */
 const JSON_BODY_LIMIT = 64 * 1024;
 
+/** The token's client, and the organisation the query names (docs/import.md, "Who may use an import"). */
+const callerOf = (user: { clientId: string }, request: Request) => ({
+	clientId: user.clientId,
+	organizationId:
+		new URL(request.url).searchParams.get('organizationId') ?? undefined,
+});
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -47,49 +54,57 @@ export const importContentRoute = (service: ImportService) =>
 
 /** `POST /v1/imports`, `GET`, `commit` and `DELETE`: behind the machine guard and the `dicom:import` scope. */
 export const importRoutes = (service: ImportService) =>
-	definePlugin<{ user: { scopes: readonly string[] } }>()((app) =>
-		app
-			.post(
-				'/imports',
-				{ bodyLimit: JSON_BODY_LIMIT },
-				machineScope(SCOPES.import),
-				async ({ request, reply, set }) => {
-					set.headers.set('cache-control', 'no-store');
-					const body: unknown = await request.json().catch(() => undefined);
-					const answer = await service.create(body);
-					return reply(answer.status, answer.body);
-				},
-			)
-			.get(
-				'/imports/:importId',
-				machineScope(SCOPES.import),
-				async ({ params, reply, set }) => {
-					set.headers.set('cache-control', 'no-store');
-					const answer = await service.status(params.importId.toLowerCase());
-					return reply(answer.status, answer.body);
-				},
-			)
-			.post(
-				'/imports/:importId/commit',
-				{ bodyLimit: JSON_BODY_LIMIT },
-				machineScope(SCOPES.import),
-				async ({ params, request, reply, set }) => {
-					set.headers.set('cache-control', 'no-store');
-					const body: unknown = await request.json().catch(() => undefined);
-					const answer = await service.commit(
-						params.importId.toLowerCase(),
-						body,
-					);
-					return reply(answer.status, answer.body);
-				},
-			)
-			.delete(
-				'/imports/:importId',
-				machineScope(SCOPES.import),
-				async ({ params, reply, set }) => {
-					set.headers.set('cache-control', 'no-store');
-					const answer = await service.abort(params.importId.toLowerCase());
-					return reply(answer.status, answer.body);
-				},
-			),
+	definePlugin<{ user: { scopes: readonly string[]; clientId: string } }>()(
+		(app) =>
+			app
+				.post(
+					'/imports',
+					{ bodyLimit: JSON_BODY_LIMIT },
+					machineScope(SCOPES.import),
+					async ({ user, request, reply, set }) => {
+						set.headers.set('cache-control', 'no-store');
+						const body: unknown = await request.json().catch(() => undefined);
+						const answer = await service.create(body, user.clientId);
+						return reply(answer.status, answer.body);
+					},
+				)
+				.get(
+					'/imports/:importId',
+					machineScope(SCOPES.import),
+					async ({ params, user, request, reply, set }) => {
+						set.headers.set('cache-control', 'no-store');
+						const answer = await service.status(
+							params.importId.toLowerCase(),
+							callerOf(user, request),
+						);
+						return reply(answer.status, answer.body);
+					},
+				)
+				.post(
+					'/imports/:importId/commit',
+					{ bodyLimit: JSON_BODY_LIMIT },
+					machineScope(SCOPES.import),
+					async ({ params, user, request, reply, set }) => {
+						set.headers.set('cache-control', 'no-store');
+						const body: unknown = await request.json().catch(() => undefined);
+						const answer = await service.commit(
+							params.importId.toLowerCase(),
+							body,
+							callerOf(user, request),
+						);
+						return reply(answer.status, answer.body);
+					},
+				)
+				.delete(
+					'/imports/:importId',
+					machineScope(SCOPES.import),
+					async ({ params, user, request, reply, set }) => {
+						set.headers.set('cache-control', 'no-store');
+						const answer = await service.abort(
+							params.importId.toLowerCase(),
+							callerOf(user, request),
+						);
+						return reply(answer.status, answer.body);
+					},
+				),
 	);

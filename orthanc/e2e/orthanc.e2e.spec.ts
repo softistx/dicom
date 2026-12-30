@@ -236,15 +236,25 @@ describe('hardened Orthanc', () => {
 		expect(dicom.stdout.trim()).toBe(`127.0.0.1:${dicomPort}`);
 	}, 60_000);
 
-	test('answers the healthcheck', async () => {
+	test('runs Orthanc as uid 1000 with no capability', async () => {
 		const out = await run(
 			compose(
 				'exec',
 				'-T',
 				'orthanc',
-				'python3',
-				'/usr/local/bin/healthcheck.py',
+				'grep',
+				'-E',
+				'^(Uid|CapEff):',
+				'/proc/1/status',
 			),
+		);
+		expect(out.stdout).toMatch(/Uid:\t1000\t1000/);
+		expect(out.stdout).toMatch(/CapEff:\t0{16}/);
+	}, 60_000);
+
+	test('answers the healthcheck', async () => {
+		const out = await run(
+			compose('exec', '-T', 'orthanc', 'bash', '/usr/local/bin/healthcheck.sh'),
 		);
 		expect(out.code).toBe(0);
 	}, 60_000);

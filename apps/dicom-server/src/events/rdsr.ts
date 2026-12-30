@@ -1,5 +1,5 @@
 // biome-ignore-all lint/style/useNamingConvention: Orthanc's tag JSON names its fields in PascalCase
-import type { DoseIrradiationEvent } from '../../../../packages/dicom/src/dose';
+import type { DoseIrradiationEvent } from '@softistx/dicom';
 
 /**
  * Reads a Radiation Dose Structured Report (X-Ray Radiation Dose SR, SOP class

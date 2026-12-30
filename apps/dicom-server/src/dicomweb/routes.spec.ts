@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, setSystemTime } from 'bun:test';
 import { alxia } from '@softistx/alxia';
 import type { OrthancClient } from '../orthanc';
 import { OrthancError } from '../orthanc';
@@ -94,6 +94,37 @@ const metadata = `studies/${A}/metadata`;
 const frame = `studies/${A}/series/${SERIES}/instances/${INSTANCE}/frames/1`;
 
 describe('a study UID held by two patients', () => {
+	afterEach(() => setSystemTime());
+
+	it('refuses metadata and the archive at once, and frames within a second', async () => {
+		const ambiguous: string[] = [];
+		const t = build(undefined, ambiguous);
+		const view = (await t.issue('view')).ticket;
+		const download = (await t.issue('download')).ticket;
+		expect((await t.get(frame, view)).status).toBe(200);
+		expect((await t.get(frame, view)).status).toBe(200);
+		expect(t.lookups).toEqual([A]);
+
+		// A second patient's study takes the UID.
+		ambiguous.push(A);
+		expect((await t.get(metadata, view)).status).toBe(409);
+		expect((await t.get(`studies/${A}/archive`, download)).status).toBe(409);
+		expect((await t.get(frame, view)).status).toBe(409);
+	});
+
+	it('looks a study up again for frames once its answer is a second old', async () => {
+		const ambiguous: string[] = [];
+		const t = build(undefined, ambiguous);
+		const view = (await t.issue('view')).ticket;
+		const start = Date.now();
+		setSystemTime(new Date(start));
+		expect((await t.get(frame, view)).status).toBe(200);
+		ambiguous.push(A);
+		expect((await t.get(frame, view)).status).toBe(200);
+		setSystemTime(new Date(start + 1001));
+		expect((await t.get(frame, view)).status).toBe(409);
+	});
+
 	it('answers 409 study.ambiguous on every target, and never serves a byte', async () => {
 		const t = build(undefined, [A]);
 		const view = (await t.issue('view')).ticket;
@@ -439,6 +470,54 @@ describe('DICOMweb gateway archive', () => {
 		expect(
 			(await t.get(`studies/${OTHER}/archive`, tickets.ticket)).status,
 		).toBe(403);
+	});
+});
+
+describe('DICOMweb gateway memory', () => {
+	const json = (text: string) => ({
+		status: 200,
+		headers: { 'content-type': 'application/dicom+json' },
+		text,
+	});
+
+	it('holds two metadata answers at once, and makes the third wait', async () => {
+		const bodies: ReadableStreamDefaultController<Uint8Array>[] = [];
+		const read: number[] = [];
+		const t = build(() => {
+			const index = bodies.length;
+			const body = new ReadableStream<Uint8Array>(
+				{
+					start: (controller) => {
+						bodies.push(controller);
+					},
+					pull: () => {
+						if (!read.includes(index)) read.push(index);
+					},
+				},
+				{ highWaterMark: 0 },
+			);
+			const { status, headers } = json('[]');
+			return new Response(body, { status, headers });
+		});
+		const { ticket } = await t.issue();
+		const answers = [0, 1, 2].map(() =>
+			Promise.resolve(t.get(metadata, ticket)).then((r) => r.status),
+		);
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+		await settle();
+		expect(t.calls).toHaveLength(3);
+		expect(read).toHaveLength(2);
+
+		const finish = (index: number) => {
+			bodies[index]?.enqueue(new TextEncoder().encode('[]'));
+			bodies[index]?.close();
+		};
+		finish(read[0] ?? 0);
+		await settle();
+		expect(read).toHaveLength(3);
+		finish(read[1] ?? 1);
+		finish(read[2] ?? 2);
+		expect(await Promise.all(answers)).toEqual([200, 200, 200]);
 	});
 });
 
