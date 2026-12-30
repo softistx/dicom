@@ -96,7 +96,7 @@ The upload ticket is wrong, missing, expired (`IMPORT_TICKET_TTL_SECONDS`, 1 h) 
 
 ### `404 import.not-found`
 
-No such import: wrong id, aborted, or purged after `IMPORT_RETENTION_SECONDS` (24 h) without a commit. Start a new import.
+No such import: wrong id, aborted, or purged after `IMPORT_RETENTION_SECONDS` (24 h) without a commit. The same answer is given for an import that is not yours: the token's `client_id` is not the one that created it, the `organizationId` of the query is not the one of creation, or it was staged by a server that did not record its client yet. Call with the client that created it, or start a new import. See [who may use an import](./import.md#who-may-use-an-import).
 
 ### `409 import.state` / `409 import.aborted`
 

@@ -69,15 +69,28 @@ export interface ImportCommit {
 	readonly studies: readonly CommittedStudy[];
 }
 
+export interface ImportScope {
+	/**
+	 * The organisation the caller acts for. Sent with the call: an import
+	 * created for another one answers `404 import.not-found`. Pass it whenever
+	 * your app serves more than one organisation.
+	 */
+	readonly organizationId?: string;
+}
+
 export interface ImportsClient {
 	/** `POST /v1/imports` (scope `dicom:import`). */
 	start(input: StartImportInput): Promise<ImportStart>;
 	/** `GET /v1/imports/{importId}` (scope `dicom:import`). */
-	get(importId: string): Promise<ImportState>;
+	get(importId: string, scope?: ImportScope): Promise<ImportState>;
 	/** `POST /v1/imports/{importId}/commit` (scope `dicom:import`); sending it again is safe. */
-	commit(importId: string, input: CommitImportInput): Promise<ImportCommit>;
+	commit(
+		importId: string,
+		input: CommitImportInput,
+		scope?: ImportScope,
+	): Promise<ImportCommit>;
 	/** `DELETE /v1/imports/{importId}` (scope `dicom:import`): removes everything held. */
-	abort(importId: string): Promise<void>;
+	abort(importId: string, scope?: ImportScope): Promise<void>;
 }
 
 export interface ImportUploadRequest {
@@ -107,22 +120,28 @@ type Send = (method: string, path: string, body?: unknown) => Promise<Response>;
 export function createImportsClient(send: Send): ImportsClient {
 	const path = (importId: string) =>
 		`/v1/imports/${encodeURIComponent(importId)}`;
+	const query = (scope?: ImportScope) =>
+		scope?.organizationId === undefined
+			? ''
+			: `?organizationId=${encodeURIComponent(scope.organizationId)}`;
 	return {
 		async start(input) {
 			return (await (
 				await send('POST', '/v1/imports', input)
 			).json()) as ImportStart;
 		},
-		async get(importId) {
-			return (await (await send('GET', path(importId))).json()) as ImportState;
-		},
-		async commit(importId, input) {
+		async get(importId, scope) {
 			return (await (
-				await send('POST', `${path(importId)}/commit`, input)
+				await send('GET', `${path(importId)}${query(scope)}`)
+			).json()) as ImportState;
+		},
+		async commit(importId, input, scope) {
+			return (await (
+				await send('POST', `${path(importId)}/commit${query(scope)}`, input)
 			).json()) as ImportCommit;
 		},
-		async abort(importId) {
-			await send('DELETE', path(importId));
+		async abort(importId, scope) {
+			await send('DELETE', `${path(importId)}${query(scope)}`);
 		},
 	};
 }

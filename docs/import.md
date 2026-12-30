@@ -29,15 +29,26 @@ const start = await dicom.imports.start({ organizationId, subject: userId });
 const upload = importUploadRequest('http://dicom-server:3000', start);
 await fetch(upload.url, { method: upload.method, headers: upload.headers, body: request.body, duplex: 'half' });
 
-const state = await dicom.imports.get(start.importId); // status 'uploading' | 'parsed' | 'failed'
-const result = await dicom.imports.commit(start.importId, {
-	studyInstanceUids: ['1.2.840.1'],
-	patient: { id: 'P-1', issuer: 'hospital' },
-});
-await dicom.imports.abort(start.importId); // the alternative to commit
+const scope = { organizationId }; // the signed-in user's organisation, from your session
+const state = await dicom.imports.get(start.importId, scope); // status 'uploading' | 'parsed' | 'failed'
+const result = await dicom.imports.commit(
+	start.importId,
+	{ studyInstanceUids: ['1.2.840.1'], patient: { id: 'P-1', issuer: 'hospital' } },
+	scope,
+);
+await dicom.imports.abort(start.importId, scope); // the alternative to commit
 ```
 
 Every refusal throws `DicomError` with the server's `code` and `status` (the table below). `subject` is a string, 1 to 256 characters.
+
+## Who may use an import
+
+- **The client that created it.** The server records the machine token's `client_id` at creation. `GET`, `commit` and `DELETE` from any other client answer `404 import.not-found`, exactly as for an id that does not exist. Use the same Clavix client for the four calls; an import whose client was replaced is purged with the others.
+- **The organisation you name.** Add `?organizationId=` to `GET`, `commit` and `DELETE` (the `scope` argument of the client above). A value other than the one of creation answers the same 404. The parameter is optional.
+
+`dicom-server` cannot prove which organisation a caller acts for: a Clavix machine token carries no organisation, so `organizationId`, at creation and later, is your app's own statement. The client check is the only one the server makes by itself. If your app serves several organisations, take `organizationId` from the signed-in user's session, never from the browser's request, and send it on every call: that is what keeps one organisation from reading another's import through your app.
+
+An import staged by a server older than this rule has no recorded client: nobody can upload to it, read it, commit it or delete it, and it is purged after `IMPORT_RETENTION_SECONDS`. Create it again.
 
 ## Flow
 
@@ -46,7 +57,7 @@ Every refusal throws `DicomError` with the server's `code` and `status` (the tab
 const start = await fetch(`${dicomServer}/v1/imports`, {
 	method: 'POST',
 	headers: { authorization: `Bearer ${await getMachineToken()}`, 'content-type': 'application/json' },
-	body: JSON.stringify({ organizationId, subject: { kind: 'staff', id: userId } }),
+	body: JSON.stringify({ organizationId, subject: userId }),
 }).then((r) => r.json()); // { importId, uploadTicket, expiresAt, maxBytes, maxFiles }
 
 // 2. Your BFF relays the browser's upload, streamed (no multipart, no base64, no buffering)
@@ -60,10 +71,11 @@ export async function action({ request, params }: ActionFunctionArgs) {
 	});
 }
 
-// 3. Your API polls GET /v1/imports/{id} until status is "parsed", shows `studies`
+// 3. Your API polls GET /v1/imports/{id}?organizationId=… until status is "parsed", shows `studies`
 //    (what the CD says: dicomPatient, date, modalities, count) for the identity check,
 //    then commits the studies the user confirmed under the patient they chose:
-await fetch(`${dicomServer}/v1/imports/${importId}/commit`, {
+const query = new URLSearchParams({ organizationId });
+await fetch(`${dicomServer}/v1/imports/${importId}/commit?${query}`, {
 	method: 'POST',
 	headers: { authorization: `Bearer ${await getMachineToken()}`, 'content-type': 'application/json' },
 	body: JSON.stringify({ studyInstanceUids, patient: { id: 'P-1', issuer: 'hospital' } }),
@@ -94,7 +106,7 @@ The upload is spooled to the folder `IMPORT_TMP_DIR`. The compose kit gives it i
 |---|---|---|
 | 400 | `import.request` | the body is not valid |
 | 401 | `import.ticket`, `import.ticket-expired` | the upload ticket is wrong, missing or expired (or the import is unknown to the caller) |
-| 404 | `import.not-found` | no such import |
+| 404 | `import.not-found` | no such import, or one created by another client or for another organisation |
 | 409 | `import.state` | the import is not in a state that allows this (for example a commit before `parsed`) |
 | 409 | `import.busy` | the import is being committed; retry later |
 | 409 | `import.aborted` | the import was aborted |

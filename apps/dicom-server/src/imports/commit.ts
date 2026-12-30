@@ -7,6 +7,7 @@ import type { ManifestInstance } from './archive';
 import { type Answer, type ImportContext, refuse } from './context';
 import { DicomError, UID } from './dicom-read';
 import { PATIENT_TEXT, rewritePatient, type UidRemap } from './dicom-rewrite';
+import { type ImportCaller, owns } from './owner';
 import type { ImportRecord } from './store';
 
 const log = createLogger('dicom-server.imports');
@@ -102,6 +103,7 @@ export async function commitImport(
 	context: ImportContext,
 	importId: string,
 	input: unknown,
+	caller: ImportCaller,
 ): Promise<Answer> {
 	const parsed = commitRequest.safeParse(input);
 	if (!parsed.success) return refuse(400, 'import.request');
@@ -110,7 +112,8 @@ export async function commitImport(
 
 	const taken = await context.locker.run(importId, async () => {
 		const record = await context.store.get(importId);
-		if (!record) return { answer: refuse(404, 'import.not-found') };
+		if (!record || !owns(record, caller))
+			return { answer: refuse(404, 'import.not-found') };
 		if (record.phase === 'committed' && record.result)
 			return { answer: { status: 200, body: record.result } };
 		const stale = context.now() - record.phaseAt >= STALE_COMMIT_MS;

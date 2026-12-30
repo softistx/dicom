@@ -44,6 +44,11 @@ const study = z.object({
 export const importRecord = z.object({
 	importId: z.string(),
 	organizationId: z.string(),
+	/**
+	 * The machine client that created the import: only it may read, commit or
+	 * delete it. Absent on a record written before 1.2: no caller owns it.
+	 */
+	clientId: z.string().optional(),
 	subject: z.string(),
 	/** SHA-256 of the upload ticket's secret. */
 	ticketHash: z.string(),

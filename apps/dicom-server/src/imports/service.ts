@@ -19,6 +19,7 @@ import {
 	refuse,
 } from './context';
 import { DicomError } from './dicom-read';
+import { type ImportCaller, owns } from './owner';
 import { removeSpool, spool } from './spool';
 import type { ImportRecord } from './store';
 import { ZipError } from './zip';
@@ -54,16 +55,21 @@ async function clean(context: ImportContext, importId: string) {
 }
 
 export interface ImportService {
-	create(input: unknown): Promise<Answer>;
+	create(input: unknown, clientId: string): Promise<Answer>;
 	upload(input: {
 		importId: string;
 		authorization: string | null;
 		body: ReadableStream<Uint8Array> | null;
 		contentLength: number | null;
 	}): Promise<Answer>;
-	status(importId: string): Promise<Answer>;
-	commit(importId: string, input: unknown): Promise<Answer>;
-	abort(importId: string): Promise<Answer>;
+	/** An import of another client or organisation answers as an unknown one. */
+	status(importId: string, caller: ImportCaller): Promise<Answer>;
+	commit(
+		importId: string,
+		input: unknown,
+		caller: ImportCaller,
+	): Promise<Answer>;
+	abort(importId: string, caller: ImportCaller): Promise<Answer>;
 	/** The 24 h purge and the orphan sweep; returns what it removed. */
 	sweep(): Promise<{ expired: number; orphans: number }>;
 	readonly limits: { readonly maxBytes: number; readonly maxFiles: number };
@@ -170,7 +176,7 @@ export function createImportService(context: ImportContext): ImportService {
 	return {
 		limits: { maxBytes: settings.maxBytes, maxFiles: settings.maxFiles },
 
-		async create(input) {
+		async create(input, clientId) {
 			const parsed = createRequest.safeParse(input);
 			if (!parsed.success) return refuse(400, 'import.request');
 			const importId = randomUUID();
@@ -181,6 +187,7 @@ export function createImportService(context: ImportContext): ImportService {
 				{
 					importId,
 					organizationId: parsed.data.organizationId,
+					clientId,
 					subject: parsed.data.subject,
 					ticketHash: hash(secret),
 					ticketExpiresAt: expiresAt,
@@ -213,7 +220,8 @@ export function createImportService(context: ImportContext): ImportService {
 			if (
 				!match ||
 				match[1]?.toLowerCase() !== importId ||
-				!record ||
+				// Ownerless (written by an older server): nobody could ever read it.
+				record?.clientId === undefined ||
 				!sameHash(record.ticketHash, hash(match[2] ?? ''))
 			)
 				return refuse(401, 'import.ticket');
@@ -237,19 +245,20 @@ export function createImportService(context: ImportContext): ImportService {
 			return ingest(taken, body);
 		},
 
-		async status(importId) {
+		async status(importId, caller) {
 			const record = await store.get(importId);
-			return record
+			return record && owns(record, caller)
 				? { status: 200, body: describe(record) }
 				: refuse(404, 'import.not-found');
 		},
 
-		commit: (importId, input) => commitImport(context, importId, input),
+		commit: (importId, input, caller) =>
+			commitImport(context, importId, input, caller),
 
-		async abort(importId) {
+		async abort(importId, caller) {
 			const outcome = await locker.run(importId, async () => {
 				const record = await store.get(importId);
-				if (!record) return 'missing' as const;
+				if (!record || !owns(record, caller)) return 'missing' as const;
 				if (
 					record.phase === 'committing' &&
 					context.now() - record.phaseAt < 15 * 60_000
