@@ -41,7 +41,7 @@ To try the stack without the registry, build both images from a checkout: `DICOM
 
 ## Secrets
 
-Every credential is a file; none is in the compose file, the `.env` or `docker inspect` (the services read the files at start and hold the values in their process environment). `deploy/make-secrets.sh <folder>` writes them once (random values, never printed, an existing file is kept, see the upgrade below for the one exception):
+Every credential is a file; none is in the compose file, the `.env` or `docker inspect` (the services read the files at start and hold the values in their process environment). `bun deploy/make-secrets.ts <folder>` writes them once (random values, never printed, an existing file is kept, see the upgrade below for the one exception):
 
 | File | Content | Owner uid | Read by |
 | --- | --- | --- | --- |
@@ -50,13 +50,27 @@ Every credential is a file; none is in the compose file, the `.env` or `docker i
 | `minio_root_user`, `minio_root_password` | MinIO's root account | 65532 | `minio`, `minio-init` (the user name) |
 | `mc_config.json` | the root account, in the bucket client's config | 65532 | `minio-init` |
 
-Folder mode 0700, files 0600. Run the script as root (or `sudo`) so the files go to the uids that read them: `dicom-server` runs as the image's `bun` user (1000), Orthanc as 1000 too (`user:` in the compose file, no capability), MinIO as 65532. `minio-init` runs as root with `DAC_READ_SEARCH` only, to read the files of both. As another user the files stay yours and the containers cannot read a 0600 file: fine for a trial with `chmod 0644`, never on a host. `orthanc` and `dicom-server` read `NAME_FILE` variables (`ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE`, `S3_SECRET_KEY_FILE`); a missing or empty file stops the container with a message naming the variable, never its content.
+Folder mode 0700, files 0600. Run the script as root (or `sudo "$(command -v bun)" deploy/make-secrets.ts <folder>`) so the files go to the uids that read them: `dicom-server` runs as the image's `bun` user (1000), Orthanc as 1000 too (`user:` in the compose file, no capability), MinIO as 65532. `minio-init` runs as root with `DAC_READ_SEARCH` only, to read the files of both. As another user the files stay yours and the containers cannot read a 0600 file: fine for a trial with `chmod 0644`, never on a host. `orthanc` and `dicom-server` read `NAME_FILE` variables (`ORTHANC_REST_PASSWORD_FILE`, `S3_ACCESS_KEY_FILE`, `S3_SECRET_KEY_FILE`); a missing or empty file stops the container with a message naming the variable, never its content.
+
+### Without Bun on the host
+
+The script uses nothing but Bun itself, so run it in a container that has Bun: the `dicom-server` image your `.env` pins, or the official `oven/bun` image (the pin is in [`apps/dicom-server/Dockerfile`](../apps/dicom-server/Dockerfile)). Mount the secrets folder and the script, with absolute paths on the host side:
+
+```sh
+docker run --rm --network none --user 0:0 \
+  -v /opt/dicom/secrets:/secrets \
+  -v "$PWD/dicom/make-secrets.ts:/make-secrets.ts:ro" \
+  ghcr.io/softistx/dicom-server@sha256:<digest> \
+  bun /make-secrets.ts /secrets
+```
+
+`--user 0:0` is needed: the `dicom-server` image runs as `bun` (1000), which could not hand files to uid 65532 nor read them back on a second run. As root the script gives each file to its uid on the host, as with `sudo`. The last line names `/secrets`, the folder inside the container. It is for Docker running as root: with rootless Docker or user namespace remapping, the uids on the host are shifted.
 
 To rotate, replace the files, then `docker compose up -d --force-recreate`.
 
 `minio-init` (`minio-init.sh`, copied with the rest of `deploy/`) creates the bucket, the account of `s3_access_key` and a policy that allows that bucket only, on every `up`. MinIO's root account is used by nothing else.
 
-**A secrets folder made before the account existed** holds the root account in `s3_access_key` and `s3_secret_key`. The stack still starts and `minio-init` warns. To move to the bucket account, run `deploy/make-secrets.sh <folder>` again (it rewrites those two files only, when they are the root account; root keeps its values), then `docker compose up -d --force-recreate`. The root password was known to Orthanc and `dicom-server` until then: rotate `minio_root_password` and `mc_config.json` as well if that matters.
+**A secrets folder made before the account existed** holds the root account in `s3_access_key` and `s3_secret_key`. The stack still starts and `minio-init` warns. To move to the bucket account, run `bun deploy/make-secrets.ts <folder>` again (it rewrites those two files only, when they are the root account; root keeps its values), then `docker compose up -d --force-recreate`. The root password was known to Orthanc and `dicom-server` until then: rotate `minio_root_password` and `mc_config.json` as well if that matters.
 
 ## WireGuard and the AE allow-list
 

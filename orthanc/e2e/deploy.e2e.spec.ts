@@ -4,7 +4,7 @@
  * quiet machine with `bun run test:deploy`; the root `test` script leaves it out.
  *
  * A fresh stack from `deploy/compose.yaml` (images built locally through
- * `deploy/compose.local.yaml`, secret files made by `deploy/make-secrets.sh`
+ * `deploy/compose.local.yaml`, secret files made by `deploy/make-secrets.ts`
  * into a throwaway folder) must pass `/health`, receive a synthetic study by
  * C-STORE, and keep what the kit promises: nothing published but the DICOM
  * port, no secret in the environment, a limit on every service. It prints a
@@ -113,7 +113,7 @@ const health = async (service: string) =>
 	).stdout.trim();
 
 beforeAll(async () => {
-	await run(['bash', 'deploy/make-secrets.sh', secretsDir]);
+	await run(['bun', 'deploy/make-secrets.ts', secretsDir]);
 	// The throwaway files belong to the test user: let the containers' uids read them.
 	for (const name of readdirSync(secretsDir))
 		chmodSync(join(secretsDir, name), 0o644);

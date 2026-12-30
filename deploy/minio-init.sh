@@ -13,9 +13,9 @@ secret="$(<"$S3_SECRET_KEY_FILE")"
 mc mb --ignore-existing "local/$bucket"
 
 # A secrets folder made before the app had its own account: s3_* is the root
-# account. Keep the stack up and say so; make-secrets.sh makes the new pair.
+# account. Keep the stack up and say so; make-secrets.ts makes the new pair.
 if [[ "$access" == "$(<"$MINIO_ROOT_USER_FILE")" ]]; then
-  echo "WARNING: the bucket account is MinIO's root account. Run make-secrets.sh on the secrets folder again, then recreate the stack (docs/deploy.md, Secrets)." >&2
+  echo "WARNING: the bucket account is MinIO's root account. Run make-secrets.ts on the secrets folder again, then recreate the stack (docs/deploy.md, Secrets)." >&2
   exit 0
 fi
 
