@@ -1,3 +1,8 @@
+import { relayAnswer } from './relay-answer';
+import { failure } from './relay-failure';
+import { SEGMENT, UPSTREAM_PREFIX } from './relay-links';
+import { checkRelayRequest, type RelayRequest } from './relay-request';
+
 /**
  * The BFF relay of docs/contract.md ("DICOMweb through the app's relay").
  *
@@ -31,49 +36,7 @@ export interface DicomRelayOptions {
 
 export type DicomRelay = (request: Request) => Promise<Response>;
 
-const UPSTREAM_PREFIX = '/v1/dicomweb/';
 const DEFAULT_TIMEOUT_MS = 30_000;
-/** Metadata is held in memory to rewrite its links: bounded, it is never pixel data. */
-const MAX_REWRITE_BYTES = 32 * 1024 * 1024;
-const MAX_REWRITE_DEPTH = 32;
-const TICKET = /^[A-Za-z0-9._~-]{1,256}$/;
-const SEGMENT = /^[0-9A-Za-z._,-]+$/;
-const MAX_REST_LENGTH = 1024;
-const MAX_QUERY_LENGTH = 2048;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: header values never carry them
-const CONTROL = /[\u0000-\u001f\u007f]/;
-
-/** What passes back to the browser: the representation, never a cookie or a server banner. */
-const PASSED = [
-	'content-type',
-	'content-length',
-	'content-range',
-	'accept-ranges',
-	'content-disposition',
-	'www-authenticate',
-	'allow',
-] as const;
-
-const messages = {
-	'ticket.missing': 'An X-Dicom-Ticket header is required.',
-	'dicomweb.not-found': 'No such DICOMweb resource.',
-	'dicomweb.not-served': 'Only reading is served here.',
-	'dicomweb.bad-header': 'A request header is not valid.',
-	'dicomweb.upstream': 'The imaging store did not answer correctly.',
-	'dicomweb.timeout': 'The imaging store did not answer in time.',
-} as const;
-type Code = keyof typeof messages;
-
-function failure(status: number, code: Code, extra?: HeadersInit): Response {
-	const headers = new Headers(extra);
-	headers.set('content-type', 'application/json');
-	headers.set('cache-control', 'no-store');
-	headers.set('x-content-type-options', 'nosniff');
-	return new Response(JSON.stringify({ code, message: messages[code] }), {
-		status,
-		headers,
-	});
-}
 
 function normalisePrefix(prefix: string): string {
 	const trimmed = prefix.replace(/\/+$/, '');
@@ -91,6 +54,53 @@ function normalisePrefix(prefix: string): string {
 	return trimmed;
 }
 
+interface RelayTarget {
+	readonly fetch: typeof fetch;
+	readonly base: string;
+	readonly timeoutMs: number;
+}
+
+/** Sends the checked request to dicom-server; the caller's abort stays wired until `release`. */
+async function askUpstream(
+	{ fetch: fetchImpl, base, timeoutMs }: RelayTarget,
+	request: Request,
+	{ rest, search, headers }: RelayRequest,
+): Promise<{ upstream: Response; release: () => void } | Response> {
+	const controller = new AbortController();
+	const onAbort = () => controller.abort();
+	if (request.signal.aborted) controller.abort();
+	request.signal.addEventListener('abort', onAbort, { once: true });
+	let timedOut = false;
+	const timer = setTimeout(() => {
+		timedOut = true;
+		controller.abort();
+	}, timeoutMs);
+
+	try {
+		const upstream = await fetchImpl(
+			`${base}${UPSTREAM_PREFIX}${rest}${search}`,
+			{
+				method: request.method,
+				headers,
+				redirect: 'manual',
+				signal: controller.signal,
+			},
+		);
+		return {
+			upstream,
+			release: () => request.signal.removeEventListener('abort', onAbort),
+		};
+	} catch {
+		return failure(
+			timedOut ? 504 : 502,
+			timedOut ? 'dicomweb.timeout' : 'dicomweb.upstream',
+		);
+	} finally {
+		clearTimeout(timer);
+		// The body keeps streaming after the headers: the caller's abort still stops it.
+	}
+}
+
 export function createDicomRelay(options: DicomRelayOptions): DicomRelay {
 	const base = options.baseUrl.replace(/\/+$/, '');
 	try {
@@ -103,175 +113,13 @@ export function createDicomRelay(options: DicomRelayOptions): DicomRelay {
 	const mount = normalisePrefix(options.mountPrefix);
 	const fetchImpl = options.fetch ?? fetch;
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+	const target: RelayTarget = { fetch: fetchImpl, base, timeoutMs };
 
 	return async (request) => {
-		if (request.method !== 'GET')
-			return failure(405, 'dicomweb.not-served', { allow: 'GET' });
-
-		const ticket = request.headers.get('x-dicom-ticket');
-		if (ticket === null || ticket === '') return failure(401, 'ticket.missing');
-		if (!TICKET.test(ticket)) return failure(400, 'dicomweb.bad-header');
-
-		const url = new URL(request.url);
-		if (!url.pathname.startsWith(`${mount}/`))
-			return failure(404, 'dicomweb.not-found');
-		const rest = url.pathname.slice(mount.length + 1);
-		if (rest.length === 0 || rest.length > MAX_REST_LENGTH)
-			return failure(404, 'dicomweb.not-found');
-		for (const part of rest.split('/'))
-			if (!SEGMENT.test(part) || part === '.' || part === '..')
-				return failure(404, 'dicomweb.not-found');
-		if (url.search.length > MAX_QUERY_LENGTH)
-			return failure(400, 'dicomweb.bad-header');
-
-		const headers: Record<string, string> = {
-			authorization: `DicomTicket ${ticket}`,
-			'accept-encoding': 'identity',
-		};
-		for (const name of ['accept', 'range'] as const) {
-			const value = request.headers.get(name);
-			if (value === null) continue;
-			if (value.length > 512 || CONTROL.test(value))
-				return failure(400, 'dicomweb.bad-header');
-			headers[name] = value;
-		}
-
-		const controller = new AbortController();
-		const onAbort = () => controller.abort();
-		if (request.signal.aborted) controller.abort();
-		request.signal.addEventListener('abort', onAbort, { once: true });
-		let timedOut = false;
-		const timer = setTimeout(() => {
-			timedOut = true;
-			controller.abort();
-		}, timeoutMs);
-
-		let upstream: Response;
-		try {
-			upstream = await fetchImpl(
-				`${base}${UPSTREAM_PREFIX}${rest}${url.search}`,
-				{
-					method: request.method,
-					headers,
-					redirect: 'manual',
-					signal: controller.signal,
-				},
-			);
-		} catch {
-			return failure(
-				timedOut ? 504 : 502,
-				timedOut ? 'dicomweb.timeout' : 'dicomweb.upstream',
-			);
-		} finally {
-			clearTimeout(timer);
-			// The body keeps streaming after the headers: the caller's abort still stops it.
-		}
-
-		if (upstream.status >= 300 && upstream.status < 400) {
-			await upstream.body?.cancel().catch(() => undefined);
-			return failure(502, 'dicomweb.upstream');
-		}
-
-		const out = new Headers();
-		for (const name of PASSED) {
-			const value = upstream.headers.get(name);
-			if (value) out.set(name, value);
-		}
-		out.set('cache-control', 'private, no-store');
-		out.set('x-content-type-options', 'nosniff');
-
-		const type = upstream.headers.get('content-type') ?? '';
-		if (upstream.status === 200 && upstream.body && /json/i.test(type)) {
-			let json: unknown;
-			try {
-				const text = await readLimited(upstream.body);
-				json = text === undefined ? undefined : JSON.parse(text);
-			} catch {
-				json = undefined;
-			} finally {
-				request.signal.removeEventListener('abort', onAbort);
-			}
-			if (json === undefined || !rewriteLinks(json, mount))
-				return failure(502, 'dicomweb.upstream');
-			const body = JSON.stringify(json);
-			out.set(
-				'content-length',
-				String(new TextEncoder().encode(body).byteLength),
-			);
-			return new Response(body, {
-				status: 200,
-				headers: out,
-			});
-		}
-		return new Response(upstream.body, {
-			status: upstream.status,
-			headers: out,
-		});
+		const checked = checkRelayRequest(request, mount);
+		if (checked instanceof Response) return checked;
+		const answer = await askUpstream(target, request, checked);
+		if (answer instanceof Response) return answer;
+		return relayAnswer(answer.upstream, mount, answer.release);
 	};
-}
-
-async function readLimited(
-	body: ReadableStream<Uint8Array>,
-): Promise<string | undefined> {
-	const reader = body.getReader();
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > MAX_REWRITE_BYTES) {
-			await reader.cancel().catch(() => undefined);
-			return undefined;
-		}
-		chunks.push(value);
-	}
-	return Buffer.concat(chunks).toString('utf8');
-}
-
-/** `/v1/dicomweb/...` becomes `<mount>/...`; any other link is dropped. */
-function mounted(link: string, mount: string): string | undefined {
-	if (!link.startsWith(UPSTREAM_PREFIX)) return undefined;
-	const rest = link.slice(UPSTREAM_PREFIX.length);
-	if (
-		!rest
-			.split('/')
-			.every((part) => SEGMENT.test(part) && part !== '.' && part !== '..')
-	)
-		return undefined;
-	return `${mount}/${rest}`;
-}
-
-/** False when the value nests too deep to be walked: the caller refuses it. */
-function rewriteLinks(value: unknown, mount: string, depth = 0): boolean {
-	if (typeof value !== 'object' || value === null) return true;
-	if (depth > MAX_REWRITE_DEPTH) return false;
-	if (Array.isArray(value))
-		return value.every((item) => rewriteLinks(item, mount, depth + 1));
-	const record = value as Record<string, unknown>;
-	if ('BulkDataURI' in record) {
-		const link =
-			typeof record['BulkDataURI'] === 'string'
-				? mounted(record['BulkDataURI'], mount)
-				: undefined;
-		if (link) record['BulkDataURI'] = link;
-		else delete record['BulkDataURI'];
-	}
-	const retrieve = record['00081190'];
-	if (typeof retrieve === 'object' && retrieve !== null) {
-		const element = retrieve as Record<string, unknown>;
-		if (Array.isArray(element['Value'])) {
-			const links = element['Value']
-				.flatMap((item) =>
-					typeof item === 'string' ? [mounted(item, mount)] : [],
-				)
-				.filter((item): item is string => item !== undefined);
-			if (links.length > 0) element['Value'] = links;
-			else delete element['Value'];
-		}
-	}
-	return Object.entries(record).every(
-		([key, child]) =>
-			key === '00081190' || rewriteLinks(child, mount, depth + 1),
-	);
 }
