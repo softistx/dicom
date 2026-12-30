@@ -1,3 +1,4 @@
+import type { ViewModes } from './toolbar-mode-group';
 import type { ViewerMessages } from './types';
 import type { useViewerLayout } from './use-viewer-layout';
 
@@ -14,7 +15,7 @@ interface ViewModesOptions {
 }
 
 /** The layout buttons of the toolbar, each saying why it cannot be used. */
-export function viewModes(options: ViewModesOptions) {
+export function viewModes(options: ViewModesOptions): ViewModes {
 	const { messages, hasSeries, reformat, mprOn } = options;
 	const { pickLayout, partner, comparing, sync, setSync } = options.layout;
 	return {
