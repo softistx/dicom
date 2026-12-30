@@ -44,10 +44,8 @@ services:
         limits:
           cpus: '1'
           memory: 1G
-    # Orthanc's image has python3 but neither curl nor wget: the check is
-    # orthanc/healthcheck.py (GET /system with the REST account).
+    # The test is the image's own (orthanc/healthcheck.sh); only its timings here.
     healthcheck:
-      test: ['CMD', 'python3', '/usr/local/bin/healthcheck.py']
       interval: 30s
       timeout: 5s
       retries: 3

@@ -254,13 +254,7 @@ describe('hardened Orthanc', () => {
 
 	test('answers the healthcheck', async () => {
 		const out = await run(
-			compose(
-				'exec',
-				'-T',
-				'orthanc',
-				'python3',
-				'/usr/local/bin/healthcheck.py',
-			),
+			compose('exec', '-T', 'orthanc', 'bash', '/usr/local/bin/healthcheck.sh'),
 		);
 		expect(out.code).toBe(0);
 	}, 60_000);

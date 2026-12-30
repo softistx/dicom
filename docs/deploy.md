@@ -12,7 +12,7 @@ How an operator adds the imaging stack to a consuming app's host: Orthanc, `dico
 | `minio` | the private bucket of the images (console off) | 0.35 / 512 MB | nothing |
 | `minio-init`, `worklists-init` | one-shots: create the bucket, give the index, worklist and import volumes to uid 1000 | 0.1 / 64 MB, 0.1 / 32 MB | nothing |
 
-In steady state the kit stays under 1.9 vCPU and about 2.7 GB (the two one-shot containers add 0.2 vCPU and 96 MB while they run at start). Healthchecks run every 30 s with `wget`, `redis-cli`, `python3` or a `/dev/tcp` probe (the images have no `curl`).
+In steady state the kit stays under 1.9 vCPU and about 2.7 GB (the two one-shot containers add 0.2 vCPU and 96 MB while they run at start). Healthchecks run every 30 s with `wget`, `redis-cli` or a `/dev/tcp` probe (the images have no `curl`).
 
 Networks: `backend` is `internal: true` (no route out; Orthanc REST on 8042, MinIO, Redis and `dicom-server` talk there and nothing of it is published); `modality` holds Orthanc only; `app` holds `dicom-server` only, for your API or BFF to call `http://dicom-server:3000`.
 

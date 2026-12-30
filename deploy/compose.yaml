@@ -73,9 +73,8 @@ services:
         limits:
           cpus: '0.6'
           memory: 1G
-    # The bundle has python3, neither curl nor wget: GET /system with the REST account.
+    # The test is the image's own (orthanc/healthcheck.sh); only its timings here.
     healthcheck:
-      test: ['CMD', 'python3', '/usr/local/bin/healthcheck.py']
       interval: 30s
       timeout: 5s
       retries: 3
