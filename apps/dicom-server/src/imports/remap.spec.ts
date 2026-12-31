@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { RedisError } from '@softistx/redis';
-import { readFileMeta, readInstanceInfo } from './dicom-read';
+import { readFileMeta } from './dicom-read';
 import { rewritePatient } from './dicom-rewrite';
 import {
 	archive,
@@ -13,6 +13,7 @@ import {
 	upload,
 	useImportHarness,
 } from './harness';
+import { readInstanceInfo } from './instance-info';
 import { dicomFile } from './testing';
 
 useImportHarness();

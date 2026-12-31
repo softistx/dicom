@@ -1,9 +1,11 @@
-import { readInstanceInfo } from './dicom-read';
+import { type InstanceInfo, readInstanceInfo } from './instance-info';
+import { type StudyDraft, summarizeStudies, tallyStudy } from './study-summary';
 import {
 	entryBytes,
 	entryPrefix,
 	isUnsafeName,
 	readZipDirectory,
+	type ZipEntry,
 	ZipError,
 } from './zip';
 
@@ -110,14 +112,77 @@ const EMPTY_SKIPS: SkipCounts = {
 	corrupt: 0,
 };
 
-interface StudyDraft {
-	studyInstanceUid: string;
-	dicomPatient: StudySummary['dicomPatient'];
-	studyDate: string | null;
-	modalities: Set<string>;
-	description: string | null;
-	instanceCount: number;
-	patientIds: Set<string | null>;
+type Skips = { -readonly [K in keyof SkipCounts]: number };
+
+/** Why the directory alone already rules a file entry out. */
+function refusedEntry(
+	entry: ZipEntry,
+	limits: ArchiveLimits,
+): keyof SkipCounts | undefined {
+	if (entry.kind === 'symlink') return 'symlink';
+	if (isUnsafeName(entry.name)) return 'unsafeName';
+	if (entry.encrypted) return 'encrypted';
+	if (entry.uncompressedSize > limits.maxInstanceBytes) return 'oversized';
+	return undefined;
+}
+
+interface Source {
+	readonly file: Blob;
+	readonly entry: ZipEntry;
+	readonly dataLimit: number;
+}
+
+/** Names the entry's instance from its head; counts it and answers nothing when it is not one. */
+async function nameEntry(
+	{ file, entry, dataLimit }: Source,
+	skipped: Skips,
+): Promise<InstanceInfo | undefined> {
+	let named: ReturnType<typeof readInstanceInfo>;
+	try {
+		const head = await entryPrefix(
+			file,
+			entry,
+			dataLimit,
+			Math.min(HEAD_BYTES, entry.uncompressedSize),
+		);
+		named = readInstanceInfo(head);
+	} catch (error) {
+		if (error instanceof ZipError && error.code === 'import.too-large')
+			throw error;
+		skipped.corrupt += 1;
+		return undefined;
+	}
+	if (named.ok) return named.info;
+	if (named.reason === 'dicomdir') skipped.dicomdir += 1;
+	else if (named.reason === 'unsupported-transfer-syntax')
+		skipped.unsupported += 1;
+	else skipped.notDicom += 1;
+	return undefined;
+}
+
+/** Puts the entry in quarantine under `name`; nothing when it turns out corrupt. */
+async function quarantineEntry(
+	{ file, entry, dataLimit }: Source,
+	target: { quarantine: Quarantine; importId: string; name: string },
+	skipped: Skips,
+): Promise<string | undefined> {
+	try {
+		return await target.quarantine.put(
+			target.importId,
+			target.name,
+			entryBytes(file, entry, dataLimit),
+			entry.uncompressedSize,
+		);
+	} catch (error) {
+		if (error instanceof ZipError) {
+			if (error.code === 'import.too-large') throw error;
+			// A bad checksum is found after the last byte: the object is removed with the import
+			// at the end, so only the count matters here.
+			skipped.corrupt += 1;
+			return undefined;
+		}
+		throw error;
+	}
 }
 
 export async function parseArchive(
@@ -127,9 +192,7 @@ export async function parseArchive(
 	quarantine: Quarantine,
 ): Promise<ParsedArchive> {
 	const directory = await readZipDirectory(file, limits);
-	const skipped = { ...EMPTY_SKIPS } as {
-		-readonly [K in keyof SkipCounts]: number;
-	};
+	const skipped: Skips = { ...EMPTY_SKIPS };
 	const instances: ManifestInstance[] = [];
 	const studies = new Map<string, StudyDraft>();
 	const seen = new Set<string>();
@@ -137,69 +200,27 @@ export async function parseArchive(
 
 	for (const entry of directory.entries) {
 		if (entry.kind === 'directory') continue;
-		if (entry.kind === 'symlink') {
-			skipped.symlink += 1;
+		const refused = refusedEntry(entry, limits);
+		if (refused) {
+			skipped[refused] += 1;
 			continue;
 		}
-		if (isUnsafeName(entry.name)) {
-			skipped.unsafeName += 1;
-			continue;
-		}
-		if (entry.encrypted) {
-			skipped.encrypted += 1;
-			continue;
-		}
-		if (entry.uncompressedSize > limits.maxInstanceBytes) {
-			skipped.oversized += 1;
-			continue;
-		}
-		let named: ReturnType<typeof readInstanceInfo>;
-		try {
-			const head = await entryPrefix(
-				file,
-				entry,
-				directory.dataLimit,
-				Math.min(HEAD_BYTES, entry.uncompressedSize),
-			);
-			named = readInstanceInfo(head);
-		} catch (error) {
-			if (error instanceof ZipError && error.code === 'import.too-large')
-				throw error;
-			skipped.corrupt += 1;
-			continue;
-		}
-		if (!named.ok) {
-			if (named.reason === 'dicomdir') skipped.dicomdir += 1;
-			else if (named.reason === 'unsupported-transfer-syntax')
-				skipped.unsupported += 1;
-			else skipped.notDicom += 1;
-			continue;
-		}
-		const { info } = named;
+		const source = { file, entry, dataLimit: directory.dataLimit };
+		const info = await nameEntry(source, skipped);
+		if (!info) continue;
 		const identity = `${info.studyInstanceUid}|${info.sopInstanceUid}`;
 		if (seen.has(identity)) {
 			skipped.duplicate += 1;
 			continue;
 		}
 		counter += 1;
-		let key: string;
-		try {
-			key = await quarantine.put(
-				importId,
-				`${counter}.dcm`,
-				entryBytes(file, entry, directory.dataLimit),
-				entry.uncompressedSize,
-			);
-		} catch (error) {
-			if (error instanceof ZipError) {
-				if (error.code === 'import.too-large') throw error;
-				// A bad checksum is found after the last byte: the object is removed with the import
-				// at the end, so only the count matters here.
-				skipped.corrupt += 1;
-				continue;
-			}
-			throw error;
-		}
+		const name = `${counter}.dcm`;
+		const key = await quarantineEntry(
+			source,
+			{ quarantine, importId, name },
+			skipped,
+		);
+		if (key === undefined) continue;
 		seen.add(identity);
 		instances.push({
 			key,
@@ -208,46 +229,8 @@ export async function parseArchive(
 			seriesInstanceUid: info.seriesInstanceUid,
 			sopInstanceUid: info.sopInstanceUid,
 		});
-		let study = studies.get(info.studyInstanceUid);
-		if (!study) {
-			study = {
-				studyInstanceUid: info.studyInstanceUid,
-				dicomPatient: info.patient,
-				studyDate: info.studyDate,
-				modalities: new Set(),
-				description: info.description,
-				instanceCount: 0,
-				patientIds: new Set(),
-			};
-			studies.set(info.studyInstanceUid, study);
-		}
-		study.instanceCount += 1;
-		study.patientIds.add(info.patient.id);
-		if (info.modality) study.modalities.add(info.modality);
-		study.studyDate ??= info.studyDate;
-		study.description ??= info.description;
+		tallyStudy(studies, info);
 	}
 
-	const errors: ImportIssue[] = [];
-	for (const study of studies.values()) {
-		if (study.patientIds.size > 1)
-			errors.push({
-				code: 'import.patient-mismatch',
-				message: 'The instances of this study name more than one patient id.',
-				studyInstanceUid: study.studyInstanceUid,
-			});
-	}
-	return {
-		instances,
-		studies: [...studies.values()].map((study) => ({
-			studyInstanceUid: study.studyInstanceUid,
-			dicomPatient: study.dicomPatient,
-			studyDate: study.studyDate,
-			modalities: [...study.modalities].sort(),
-			description: study.description,
-			instanceCount: study.instanceCount,
-		})),
-		skipped,
-		errors,
-	};
+	return { instances, ...summarizeStudies(studies), skipped };
 }

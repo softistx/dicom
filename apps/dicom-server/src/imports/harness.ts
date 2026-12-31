@@ -13,7 +13,7 @@ import { startTestIssuer, type TestIssuer } from '../test-issuer';
 import { memoryStore } from '../tickets/testing';
 import { createTicketService } from '../tickets/tickets';
 import { createWorklistStore } from '../worklist';
-import { readInstanceInfo } from './dicom-read';
+import { readInstanceInfo } from './instance-info';
 import { createImportService } from './service';
 import {
 	type ImportLocker,

@@ -82,3 +82,17 @@ export async function captureViewport(
 	}
 	return toBlob(out);
 }
+
+/** Renders the viewport again, then captures it with its annotation layer. */
+export function captureRendered(
+	viewport: { render(): void; getCanvas(): HTMLCanvasElement },
+	element: HTMLElement,
+	labels: readonly CaptureLabel[],
+): Promise<Blob> {
+	viewport.render();
+	return captureViewport(
+		viewport.getCanvas(),
+		element.querySelector<SVGSVGElement>('svg.svg-layer'),
+		labels,
+	);
+}

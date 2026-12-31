@@ -1,4 +1,5 @@
 import { createLogger } from '@softistx/telemetry';
+import type { TicketRecord } from '../tickets/tickets';
 
 /**
  * One line per DICOMweb call served: who (the ticket's id and subject, never
@@ -29,3 +30,30 @@ const log = createLogger('dicom-server.audit');
 export const logAudit: AuditSink = (entry) => {
 	log.info('dicomweb', { ...entry });
 };
+
+/** The audit line of one request, written when its outcome is known. */
+export function auditRequest(
+	audit: AuditSink,
+	request: {
+		readonly record: TicketRecord;
+		readonly study: string | undefined;
+		readonly path: string;
+		/** `performance.now()` when the request came in. */
+		readonly started: number;
+	},
+) {
+	const { record } = request;
+	return (status: number, bytes: number, outcome: AuditEntry['outcome']) =>
+		audit({
+			ticketId: record.ticketId,
+			organizationId: record.organizationId,
+			subject: record.subject,
+			study: request.study,
+			method: 'GET',
+			path: request.path,
+			status,
+			bytes,
+			outcome,
+			durationMs: Math.round(performance.now() - request.started),
+		});
+}

@@ -1,17 +1,17 @@
 import { alxia, health } from '@softistx/alxia';
 import type { ClavixVerifier } from '@softistx/alxia-clavix';
 import { createLogger } from '@softistx/telemetry';
-import { machineScope, SCOPES } from './auth';
 import { type DicomwebDeps, dicomwebRoutes } from './dicomweb/routes';
 import { importContentRoute, importRoutes } from './imports/routes';
 import { disabledImports, type ImportService } from './imports/service';
 import type { Metrics } from './metrics';
+import { type Check, reportedChecks } from './reported-checks';
 import { ticketRoutes } from './tickets/routes';
 import type { TicketService } from './tickets/tickets';
-import { deleteWorklist, putWorklist, type WorklistStore } from './worklist';
+import type { WorklistStore } from './worklist';
+import { worklistRoutes } from './worklist-routes';
 
-/** What a dependency check needs: it throws (or returns false) when the dependency is down. */
-export type Check = () => Promise<unknown> | unknown;
+export type { Check };
 
 export interface AppDependencies {
 	readonly verifier: Pick<ClavixVerifier, 'bearer'>;
@@ -30,6 +30,19 @@ export interface AppDependencies {
 
 const log = createLogger('dicom-server.http');
 
+/** Counts and logs one answered request. */
+function recordRequest(
+	metrics: Metrics,
+	request: { route: string; method: string; status: number },
+	started: number,
+): void {
+	const { route, method, status } = request;
+	const seconds = (performance.now() - started) / 1000;
+	metrics.observeRequest(route, method, status, seconds);
+	// Identifiers only: the route template and the status, never a path value or a body.
+	log.info('request', { route, method, status });
+}
+
 /**
  * The app, built from its dependencies so a spec runs it on fakes with
  * `app.request()`.
@@ -46,42 +59,22 @@ const log = createLogger('dicom-server.http');
 export function createApp(deps: AppDependencies) {
 	const { metrics } = deps;
 	const imports = deps.imports ?? disabledImports;
-	const checks = Object.fromEntries(
-		Object.entries(deps.checks).map(([name, check]) => [
-			name,
-			async () => {
-				try {
-					const result = await check();
-					const up = result !== false;
-					metrics.setDependency(name, up);
-					return result;
-				} catch (error) {
-					metrics.setDependency(name, false);
-					throw error;
-				}
-			},
-		]),
-	);
+	const checks = reportedChecks(deps.checks, metrics);
 
 	return (
 		alxia()
 			.use(async ({ request, route }, next) => {
 				const started = performance.now();
 				const response = await next();
-				const seconds = (performance.now() - started) / 1000;
-				const template = route ?? 'unmatched';
-				metrics.observeRequest(
-					template,
-					request.method,
-					response.status,
-					seconds,
+				recordRequest(
+					metrics,
+					{
+						route: route ?? 'unmatched',
+						method: request.method,
+						status: response.status,
+					},
+					started,
 				);
-				// Identifiers only: the route template and the status, never a path value or a body.
-				log.info('request', {
-					route: template,
-					method: request.method,
-					status: response.status,
-				});
 				return response;
 			})
 			.plugin(
@@ -124,35 +117,7 @@ export function createApp(deps: AppDependencies) {
 									reason: 'not_machine' as const,
 								}),
 					)
-					.put(
-						'/worklist/:accessionNumber',
-						{ bodyLimit: 64 * 1024 },
-						machineScope(SCOPES.worklist),
-						async ({ params, request, reply }) => {
-							const body = await request.json().catch(() => undefined);
-							const answer = await putWorklist(
-								deps.worklist,
-								params.accessionNumber,
-								body,
-							);
-							return reply(answer.status, answer.body);
-						},
-					)
-					.delete(
-						'/worklist/:accessionNumber',
-						machineScope(SCOPES.worklist),
-						async ({ params, request, reply }) => {
-							const organizationId =
-								new URL(request.url).searchParams.get('organizationId') ??
-								undefined;
-							const answer = await deleteWorklist(
-								deps.worklist,
-								params.accessionNumber,
-								organizationId,
-							);
-							return reply(answer.status, answer.body);
-						},
-					)
+					.plugin(worklistRoutes(deps.worklist))
 					// No scope on purpose: it returns the caller's own claims only, and serves
 					// to diagnose a token that lacks a scope (docs/troubleshooting.md).
 					.get('/machine/self', ({ user, reply }) =>

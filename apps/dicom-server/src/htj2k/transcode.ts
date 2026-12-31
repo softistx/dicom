@@ -1,15 +1,15 @@
 import { createLogger } from '@softistx/telemetry';
 import type { Metrics } from '../metrics';
 import { type OrthancClient, OrthancError } from '../orthanc';
-import { ENCODER_ID, EncodeError, type Encoder } from './encoder';
-import { fitsBitDepth, planInstance, type Tags } from './geometry';
+import { ENCODER_ID, type Encoder } from './encoder';
+import type { Tags } from './geometry';
 import {
-	frameKey,
 	type Manifest,
 	type ObjectStore,
 	readManifest,
 	writeManifest,
 } from './store';
+import { transcodeInstance } from './transcode-instance';
 
 const log = createLogger('dicom-server.htj2k');
 
@@ -56,191 +56,120 @@ interface SeriesView {
 const SAFE_ID = /^[0-9a-f-]{20,64}$/;
 const UID = /^[0-9]+(\.[0-9]+)*$/;
 
-async function readText(response: Response): Promise<string> {
-	return (await response.text()).replaceAll('\0', '').trim();
+interface StudyWalk {
+	readonly studyInstanceUid: string;
+	readonly series: SeriesView[];
+	readonly previous: Awaited<ReturnType<typeof readManifest>>;
+	readonly signal: AbortSignal | undefined;
 }
 
-export function createTranscoder(options: TranscoderOptions): Transcoder {
-	const { orthanc, store, encoder, metrics } = options;
-	const now = options.now ?? (() => new Date());
+/** What a study holds, each new instance transcoded on the way. */
+async function transcodeSeries(
+	options: TranscoderOptions,
+	{ studyInstanceUid, series, previous, signal }: StudyWalk,
+) {
+	const { orthanc } = options;
+	const instances: Manifest['instances'] = {};
+	const skipped: Manifest['skipped'] = {};
+	let seen = 0;
+	let changed = false;
 
-	async function transferSyntaxOf(orthancId: string): Promise<string> {
-		const response = await orthanc.stream(
-			`/instances/${orthancId}/metadata/TransferSyntax`,
-		);
-		if (response.status !== 200) {
-			await response.body?.cancel().catch(() => undefined);
-			return '';
-		}
-		return readText(response);
-	}
-
-	async function rawFrame(
-		orthancId: string,
-		frame: number,
-	): Promise<Uint8Array | undefined> {
-		// Orthanc counts frames from 0.
-		const response = await orthanc.stream(
-			`/instances/${orthancId}/frames/${frame - 1}/raw`,
-		);
-		if (response.status !== 200) {
-			await response.body?.cancel().catch(() => undefined);
-			if (response.status === 404 || response.status === 400) return undefined;
-			// Orthanc is struggling: retry the job rather than skip the instance for good.
-			throw new Error(`Orthanc answered ${response.status} for a frame.`);
-		}
-		return new Uint8Array(await response.arrayBuffer());
-	}
-
-	/** Encodes one frame unless its codestream is already stored; false when the frame cannot be encoded. */
-	async function transcodeFrame(
-		ctx: {
-			study: string;
-			series: string;
-			sop: string;
-			orthancId: string;
-			signal: AbortSignal | undefined;
-		},
-		plan: Extract<ReturnType<typeof planInstance>, { ok: true }>,
-		frame: number,
-	): Promise<boolean> {
-		const key = frameKey(ctx.study, ctx.series, ctx.sop, frame);
-		if (await store.exists(key)) {
-			metrics?.count('dicom_htj2k_frames_total', { result: 'reused' });
-			return true;
-		}
-		const pixels = await rawFrame(ctx.orthancId, frame);
-		if (!pixels || !fitsBitDepth(pixels, plan.geometry)) {
-			metrics?.count('dicom_htj2k_frames_total', { result: 'failed' });
-			return false;
-		}
-		try {
-			const codestream = await encoder.encode(pixels, plan.geometry, {
-				...(ctx.signal ? { signal: ctx.signal } : {}),
-			});
-			await store.put(key, codestream, { type: 'image/jphc' });
-			metrics?.count('dicom_htj2k_frames_total', { result: 'encoded' });
-			return true;
-		} catch (error) {
-			if (error instanceof EncodeError && error.code === 'failed') {
-				// The pixels cannot be encoded: this instance stays as stored.
-				log.warn('frame not encoded', {
-					study: ctx.study,
-					instance: ctx.sop,
-					frame,
-					reason: error.code,
-					detail: error.message,
-				});
-				metrics?.count('dicom_htj2k_frames_total', { result: 'failed' });
-				return false;
+	for (const one of series) {
+		const seriesUid = one.MainDicomTags?.SeriesInstanceUID;
+		if (!seriesUid || !UID.test(seriesUid)) continue;
+		for (const orthancId of one.Instances ?? []) {
+			signal?.throwIfAborted();
+			if (!SAFE_ID.test(orthancId)) continue;
+			seen += 1;
+			const tags = await orthanc.getJson<Tags>(
+				`/instances/${orthancId}/simplified-tags`,
+			);
+			const sop = String(tags.SOPInstanceUID ?? '').trim();
+			if (!UID.test(sop)) continue;
+			// An instance never changes once stored: what a manifest recorded stands.
+			const done = previous?.instances[sop];
+			if (done) {
+				instances[sop] = done;
+				continue;
 			}
-			throw error;
-		}
-	}
-
-	async function run(
-		studyInstanceUid: string,
-		signal: AbortSignal | undefined,
-	): Promise<TranscodeResult> {
-		const hits = await orthanc.lookup(studyInstanceUid);
-		const studies = hits.filter((entry) => entry.Type === 'Study');
-		if (studies.length > 1) {
-			log.warn('study not transcoded, its UID is held by several studies', {
-				study: studyInstanceUid,
-			});
-			return { status: 'ambiguous', code: 'study.ambiguous' };
-		}
-		const hit = studies[0];
-		if (!hit || !SAFE_ID.test(hit.ID)) return { status: 'gone' };
-		const series = await orthanc.getJson<SeriesView[]>(
-			`/studies/${hit.ID}/series?expand`,
-		);
-		const previous = await readManifest(store, studyInstanceUid);
-		const instances: Manifest['instances'] = {};
-		const skipped: Manifest['skipped'] = {};
-		let seen = 0;
-		let changed = false;
-
-		for (const one of series) {
-			const seriesUid = one.MainDicomTags?.SeriesInstanceUID;
-			if (!seriesUid || !UID.test(seriesUid)) continue;
-			for (const orthancId of one.Instances ?? []) {
-				signal?.throwIfAborted();
-				if (!SAFE_ID.test(orthancId)) continue;
-				seen += 1;
-				const tags = await orthanc.getJson<Tags>(
-					`/instances/${orthancId}/simplified-tags`,
-				);
-				const sop = String(tags.SOPInstanceUID ?? '').trim();
-				if (!UID.test(sop)) continue;
-				// An instance never changes once stored: what a manifest recorded stands.
-				const done = previous?.instances[sop];
-				if (done) {
-					instances[sop] = done;
-					continue;
-				}
-				const left = previous?.skipped[sop];
-				if (left) {
-					skipped[sop] = left;
-					continue;
-				}
-				changed = true;
-				const plan = planInstance(tags, await transferSyntaxOf(orthancId));
-				if (!plan.ok) {
-					skipped[sop] = plan.reason;
-					continue;
-				}
-				const ctx = {
+			const left = previous?.skipped[sop];
+			if (left) {
+				skipped[sop] = left;
+				continue;
+			}
+			changed = true;
+			const outcome = await transcodeInstance(
+				options,
+				{
 					study: studyInstanceUid,
 					series: seriesUid,
 					sop,
 					orthancId,
 					signal,
-				};
-				const frames = Array.from({ length: plan.frames }, (_, at) => at + 1);
-				let complete = true;
-				for (
-					let from = 0;
-					from < frames.length && complete;
-					from += options.concurrency
-				) {
-					signal?.throwIfAborted();
-					const batch = frames.slice(from, from + options.concurrency);
-					const results = await Promise.all(
-						batch.map((frame) => transcodeFrame(ctx, plan, frame)),
-					);
-					complete = results.every(Boolean);
-				}
-				if (complete)
-					instances[sop] = { series: seriesUid, frames: plan.frames };
-				else skipped[sop] = 'encode-failed';
-			}
+				},
+				tags,
+			);
+			if ('skipped' in outcome) skipped[sop] = outcome.skipped;
+			else instances[sop] = { series: seriesUid, frames: outcome.frames };
 		}
-
-		if (!changed && previous && previous.instanceCount === seen)
-			return { status: 'unchanged' };
-		await writeManifest(store, {
-			version: 1,
-			encoder: ENCODER_ID,
-			studyInstanceUid,
-			instanceCount: seen,
-			instances,
-			skipped,
-			completedAt: now().toISOString(),
-		});
-		const result = {
-			status: 'done',
-			instances: Object.keys(instances).length,
-			skipped: Object.keys(skipped).length,
-		} as const;
-		log.info('study transcoded', { study: studyInstanceUid, ...result });
-		return result;
 	}
 
+	return { instances, skipped, seen, changed };
+}
+
+async function run(
+	options: TranscoderOptions,
+	studyInstanceUid: string,
+	signal: AbortSignal | undefined,
+): Promise<TranscodeResult> {
+	const { orthanc, store } = options;
+	const now = options.now ?? (() => new Date());
+	const hits = await orthanc.lookup(studyInstanceUid);
+	const studies = hits.filter((entry) => entry.Type === 'Study');
+	if (studies.length > 1) {
+		log.warn('study not transcoded, its UID is held by several studies', {
+			study: studyInstanceUid,
+		});
+		return { status: 'ambiguous', code: 'study.ambiguous' };
+	}
+	const hit = studies[0];
+	if (!hit || !SAFE_ID.test(hit.ID)) return { status: 'gone' };
+	const series = await orthanc.getJson<SeriesView[]>(
+		`/studies/${hit.ID}/series?expand`,
+	);
+	const previous = await readManifest(store, studyInstanceUid);
+	const { instances, skipped, seen, changed } = await transcodeSeries(options, {
+		studyInstanceUid,
+		series,
+		previous,
+		signal,
+	});
+
+	if (!changed && previous && previous.instanceCount === seen)
+		return { status: 'unchanged' };
+	await writeManifest(store, {
+		version: 1,
+		encoder: ENCODER_ID,
+		studyInstanceUid,
+		instanceCount: seen,
+		instances,
+		skipped,
+		completedAt: now().toISOString(),
+	});
+	const result = {
+		status: 'done',
+		instances: Object.keys(instances).length,
+		skipped: Object.keys(skipped).length,
+	} as const;
+	log.info('study transcoded', { study: studyInstanceUid, ...result });
+	return result;
+}
+
+export function createTranscoder(options: TranscoderOptions): Transcoder {
 	return {
 		async transcodeStudy(studyInstanceUid, call = {}) {
 			try {
-				return await run(studyInstanceUid, call.signal);
+				return await run(options, studyInstanceUid, call.signal);
 			} catch (error) {
 				// The study was deleted while the job ran: nothing left to do.
 				if (error instanceof OrthancError && error.code === 'orthanc.not-found')

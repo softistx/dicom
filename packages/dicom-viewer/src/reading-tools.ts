@@ -68,6 +68,47 @@ export interface ReadingTools {
 	removeMeasure(id: string): void;
 }
 
+/** Binds every reading tool for the selected one; measuring tools are off when read-only. */
+function applyBindings(
+	toolGroup: ToolTypes.IToolGroup,
+	selected: ReadingTool,
+	readOnly: boolean,
+): void {
+	for (const [name, tool] of Object.entries(CLASSES)) {
+		const key = name as ReadingTool;
+		if (readOnly && MEASURE_TOOLS.includes(key)) {
+			toolGroup.setToolDisabled(tool.toolName);
+			continue;
+		}
+		// setToolActive merges with the previous bindings: drop the old primary one first.
+		toolGroup.setToolPassive(tool.toolName);
+		const bindings = bindingsFor(key, selected);
+		if (bindings.length > 0)
+			toolGroup.setToolActive(tool.toolName, { bindings });
+	}
+}
+
+/** Measurements follow the theme's primary colour, with the viewer's own token. */
+function styleMeasurements(element: HTMLElement): void {
+	const computed = getComputedStyle(element);
+	const colour = computed.getPropertyValue('--dv-meas').trim();
+	if (!colour) return;
+	// The value labels are HTML beside the canvas (see watchAnchors): Cornerstone's own
+	// text boxes set a `style` attribute that a strict CSP refuses.
+	const textBox: Record<string, boolean> = { textBoxVisibility: false };
+	annotation.config.style.setDefaultToolStyles({
+		global: {
+			color: colour,
+			colorHighlighted: colour,
+			colorSelected: colour,
+			lineWidth: '2',
+			lineWidthHighlighted: '2',
+			lineWidthSelected: '2',
+			...textBox,
+		},
+	});
+}
+
 /** The reading tools of one stack viewport, bound to its tool group. */
 export function createReadingTools(
 	toolGroup: ToolTypes.IToolGroup,
@@ -77,43 +118,12 @@ export function createReadingTools(
 ): ReadingTools {
 	for (const tool of Object.values(CLASSES)) toolGroup.addTool(tool.toolName);
 
-	// Measurements follow the theme's primary colour, with the viewer's own token.
-	const computed = getComputedStyle(element);
-	const colour = computed.getPropertyValue('--dv-meas').trim();
-	if (colour) {
-		// The value labels are HTML beside the canvas (see watchAnchors): Cornerstone's own
-		// text boxes set a `style` attribute that a strict CSP refuses.
-		const textBox: Record<string, boolean> = { textBoxVisibility: false };
-		annotation.config.style.setDefaultToolStyles({
-			global: {
-				color: colour,
-				colorHighlighted: colour,
-				colorSelected: colour,
-				lineWidth: '2',
-				lineWidthHighlighted: '2',
-				lineWidthSelected: '2',
-				...textBox,
-			},
-		});
-	}
+	styleMeasurements(element);
 
 	let selected: ReadingTool = 'scroll';
 	let readOnly = false;
 
-	function apply(): void {
-		for (const [name, tool] of Object.entries(CLASSES)) {
-			const key = name as ReadingTool;
-			if (readOnly && MEASURE_TOOLS.includes(key)) {
-				toolGroup.setToolDisabled(tool.toolName);
-				continue;
-			}
-			// setToolActive merges with the previous bindings: drop the old primary one first.
-			toolGroup.setToolPassive(tool.toolName);
-			const bindings = bindingsFor(key, selected);
-			if (bindings.length > 0)
-				toolGroup.setToolActive(tool.toolName, { bindings });
-		}
-	}
+	const apply = (): void => applyBindings(toolGroup, selected, readOnly);
 	apply();
 
 	const render = (): void => {

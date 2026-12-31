@@ -1,5 +1,5 @@
 import type { KeyboardEvent, RefObject } from 'react';
-import { MPR_PLANES, type MprPlane } from './mpr';
+import { MPR_PLANES, type MprPlane } from './mpr-orientations';
 import type { ViewerMessages } from './types';
 
 interface MprPlanesProps {

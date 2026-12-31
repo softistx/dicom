@@ -3,12 +3,12 @@ import { createLogger } from '@softistx/telemetry';
 import { z } from 'zod';
 import { OrthancError } from '../orthanc';
 import type { ManifestInstance } from './archive';
-import { STALE_COMMIT_MS, type StoredStudy, storeStudy } from './commit-study';
+import { claimForCommit, markCommitted, releaseClaim } from './commit-claim';
+import { type StoredStudy, storeStudy } from './commit-study';
 import { type Answer, type ImportContext, refuse } from './context';
 import { DicomError, UID } from './dicom-read';
 import { PATIENT_TEXT } from './dicom-rewrite';
-import { type ImportCaller, owns } from './owner';
-import type { ImportRecord } from './store';
+import type { ImportCaller } from './owner';
 
 const log = createLogger('dicom-server.imports');
 
@@ -31,6 +31,26 @@ async function readManifest(
 	const text = await context.quarantine.text(importId, 'manifest.json');
 	if (text === undefined) throw new Error('the import manifest is missing');
 	return (JSON.parse(text) as { instances: ManifestInstance[] }).instances;
+}
+
+/** The answer to a commit that did not go through; the import is already back to `parsed`. */
+function commitFailure(importId: string, error: unknown): Answer {
+	// Another commit holds one of the studies' UIDs: nothing is wrong, later.
+	if (error instanceof RedisError && error.code === 'LOCK_HELD')
+		return refuse(409, 'import.busy');
+	if (error instanceof DicomError) {
+		log.warn('import commit refused an instance', { importId });
+		return refuse(422, 'import.unreadable');
+	}
+	if (error instanceof OrthancError) {
+		log.warn('import commit: the imaging store failed', {
+			importId,
+			code: error.code,
+		});
+		return refuse(502, 'import.upstream');
+	}
+	log.warn('import commit failed', { importId });
+	return refuse(503, 'import.unavailable');
 }
 
 /**
@@ -59,51 +79,14 @@ export async function commitImport(
 	const { studyInstanceUids, patient } = parsed.data;
 	const identity = { id: patient.id, issuer: patient.issuer ?? null };
 
-	const taken = await context.locker.run(importId, async () => {
-		const record = await context.store.get(importId);
-		if (!record || !owns(record, caller))
-			return { answer: refuse(404, 'import.not-found') };
-		if (record.phase === 'committed' && record.result)
-			return { answer: { status: 200, body: record.result } };
-		const stale = context.now() - record.phaseAt >= STALE_COMMIT_MS;
-		if (record.phase === 'committing' && !stale)
-			return { answer: refuse(409, 'import.busy') };
-		if (record.phase !== 'parsed' && record.phase !== 'committing')
-			return { answer: refuse(409, 'import.state') };
-		const known = new Set(record.studies.map((one) => one.studyInstanceUid));
-		if (studyInstanceUids.some((uid) => !known.has(uid)))
-			return { answer: refuse(422, 'import.unknown-study') };
-		if (
-			record.errors.some(
-				(one) =>
-					one.code === 'import.patient-mismatch' &&
-					studyInstanceUids.includes(one.studyInstanceUid ?? ''),
-			)
-		)
-			return { answer: refuse(422, 'import.patient-mismatch') };
-		const next: ImportRecord = {
-			...record,
-			phase: 'committing',
-			phaseAt: context.now(),
-		};
-		await context.store.put(
-			next,
-			context.settings.retentionSeconds + 7 * 24 * 3600,
-		);
-		return { record: next };
-	});
-	if (!taken.record) return taken.answer as Answer;
-	const { record } = taken;
-
-	const release = () =>
-		context.locker.run(importId, async () => {
-			const current = await context.store.get(importId);
-			if (current?.phase === 'committing')
-				await context.store.put(
-					{ ...current, phase: 'parsed', phaseAt: context.now() },
-					context.settings.retentionSeconds + 7 * 24 * 3600,
-				);
-		});
+	const claim = await claimForCommit(
+		context,
+		importId,
+		studyInstanceUids,
+		caller,
+	);
+	if (!claim.record) return claim.answer;
+	const { record } = claim;
 
 	try {
 		const instances = await readManifest(context, importId);
@@ -118,39 +101,12 @@ export async function commitImport(
 				}),
 			);
 		const body = { studies: result };
-		await context.locker.run(importId, async () => {
-			const current = await context.store.get(importId);
-			if (!current) return;
-			await context.store.put(
-				{
-					...current,
-					phase: 'committed',
-					phaseAt: context.now(),
-					result: body,
-				},
-				context.settings.retentionSeconds + 7 * 24 * 3600,
-			);
-		});
+		await markCommitted(context, importId, body);
 		await context.quarantine.purge(importId);
 		log.info('import committed', { importId, studies: result.length });
 		return { status: 200, body };
 	} catch (error) {
-		await release().catch(() => undefined);
-		// Another commit holds one of the studies' UIDs: nothing is wrong, later.
-		if (error instanceof RedisError && error.code === 'LOCK_HELD')
-			return refuse(409, 'import.busy');
-		if (error instanceof DicomError) {
-			log.warn('import commit refused an instance', { importId });
-			return refuse(422, 'import.unreadable');
-		}
-		if (error instanceof OrthancError) {
-			log.warn('import commit: the imaging store failed', {
-				importId,
-				code: error.code,
-			});
-			return refuse(502, 'import.upstream');
-		}
-		log.warn('import commit failed', { importId });
-		return refuse(503, 'import.unavailable');
+		await releaseClaim(context, importId).catch(() => undefined);
+		return commitFailure(importId, error);
 	}
 }
