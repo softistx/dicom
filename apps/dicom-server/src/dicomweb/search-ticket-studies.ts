@@ -42,6 +42,7 @@ async function mergedSearch(
 	const { request, reply, set, fail, timeoutMs } = exchange;
 	const done = (status: number, bytes: number) =>
 		exchange.done(status, bytes, 'complete');
+	const refused = (status: 409 | 502) => exchange.done(status, 0, 'error');
 	const query = sanitizeQido(new URL(request.url).searchParams);
 	if (!query.ok) return fail(400, 'dicomweb.bad-query');
 	const wanted = new Set(query.studies);
@@ -52,7 +53,7 @@ async function mergedSearch(
 	let total = 0;
 	for (const study of asked) {
 		if ((await studies(study)).length > 1) {
-			done(409, 0);
+			refused(409);
 			return fail(409, 'study.ambiguous');
 		}
 		const params = new URLSearchParams(query.params);
@@ -71,13 +72,13 @@ async function mergedSearch(
 		}
 		if (upstream.status !== 200) {
 			await upstream.body?.cancel().catch(() => undefined);
-			done(502, 0);
+			refused(502);
 			return fail(502, 'dicomweb.upstream');
 		}
 		await hold();
 		const text = await readLimited(upstream, timeoutMs ?? BODY_DEADLINE_MS);
 		if (text === undefined) {
-			done(502, 0);
+			refused(502);
 			return fail(502, 'dicomweb.upstream');
 		}
 		let items: unknown;
@@ -88,13 +89,13 @@ async function mergedSearch(
 		}
 		total += text.length;
 		if (!Array.isArray(items) || total > MAX_SEARCH_BYTES) {
-			done(502, 0);
+			refused(502);
 			return fail(502, 'dicomweb.upstream');
 		}
 		merged.push(...items);
 	}
 	if (!rewriteLinks(merged)) {
-		done(502, 0);
+		refused(502);
 		return fail(502, 'dicomweb.upstream');
 	}
 	const page = merged.slice(
