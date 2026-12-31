@@ -541,6 +541,44 @@ describe('DICOMweb gateway audit', () => {
 	});
 });
 
+describe('DICOMweb gateway audit of a merged search', () => {
+	const outcomes = (audit: AuditEntry[]) =>
+		audit.map(({ status, outcome }) => ({ status, outcome }));
+
+	it('records an ambiguous study as an error', async () => {
+		const t = build(undefined, [A]);
+		const { ticket } = await t.issue();
+		expect((await t.get('studies', ticket)).status).toBe(409);
+		expect(outcomes(t.audit)).toEqual([{ status: 409, outcome: 'error' }]);
+	});
+
+	it('records every upstream failure as an error', async () => {
+		for (const answer of [
+			() => new Response('no', { status: 500 }),
+			() => new Response('{not json'),
+			// Deeper than the link rewriting walks.
+			() => new Response(`${'['.repeat(40)}{}${']'.repeat(40)}`),
+		]) {
+			const t = build(answer);
+			const { ticket } = await t.issue();
+			expect((await t.get('studies', ticket)).status).toBe(502);
+			expect(outcomes(t.audit)).toEqual([{ status: 502, outcome: 'error' }]);
+		}
+	});
+
+	it('records an answered search, empty or not, as complete', async () => {
+		for (const [answer, status] of [
+			[() => Response.json([{}]), 200],
+			[() => new Response(null, { status: 204 }), 204],
+		] as const) {
+			const t = build(answer);
+			const { ticket } = await t.issue();
+			expect((await t.get('studies', ticket)).status).toBe(status);
+			expect(outcomes(t.audit)).toEqual([{ status, outcome: 'complete' }]);
+		}
+	});
+});
+
 describe('DICOMweb gateway hardening', () => {
 	it('answers 502 when Orthanc sends a malformed search body', async () => {
 		const t = build(() => new Response('{not json', { status: 200 }));

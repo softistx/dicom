@@ -1,5 +1,5 @@
 import type { OrthancConnection } from './orthanc-connection';
-import { OrthancError, statusError } from './orthanc-error';
+import { OrthancError, statusError, transportError } from './orthanc-error';
 
 /** One hit of `POST /tools/lookup` (Orthanc's own field names). */
 export interface OrthancLookupHit {
@@ -29,17 +29,21 @@ export async function lookupUid(
 			redirect: 'error',
 		});
 	} catch (error) {
-		throw new OrthancError(
-			'orthanc.unreachable',
-			'Orthanc is unreachable (/tools/lookup)',
-			{ cause: error },
-		);
+		throw transportError(error, '/tools/lookup');
 	}
 	if (!response.ok) {
 		await response.body?.cancel().catch(() => undefined);
 		throw statusError(response.status, '/tools/lookup');
 	}
-	return (await response.json()) as OrthancLookupHit[];
+	try {
+		return (await response.json()) as OrthancLookupHit[];
+	} catch (error) {
+		throw new OrthancError(
+			'orthanc.bad-response',
+			'Orthanc sent a body that is not JSON (/tools/lookup)',
+			{ status: response.status, cause: error },
+		);
+	}
 }
 
 export async function storeInstance(
@@ -61,11 +65,7 @@ export async function storeInstance(
 			redirect: 'error',
 		});
 	} catch (error) {
-		throw new OrthancError(
-			'orthanc.unreachable',
-			'Orthanc is unreachable (/instances)',
-			{ cause: error },
-		);
+		throw transportError(error, '/instances');
 	}
 	if (!response.ok) {
 		await response.body?.cancel().catch(() => undefined);

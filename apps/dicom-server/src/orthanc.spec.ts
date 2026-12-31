@@ -96,6 +96,35 @@ describe('orthanc client', () => {
 		expect(await codeOf(orthanc.ping())).toBe('orthanc.timeout');
 	});
 
+	it('tells a timeout from an unreachable Orthanc on lookup and store', async () => {
+		const failing = (error: Error) =>
+			client(() => {
+				throw error;
+			});
+		const timedOut = failing(new DOMException('timed out', 'TimeoutError'));
+		expect(await codeOf(timedOut.lookup('1.2.3'))).toBe('orthanc.timeout');
+		expect(await codeOf(timedOut.postInstance(new Uint8Array(1)))).toBe(
+			'orthanc.timeout',
+		);
+		const down = failing(new TypeError('connect ECONNREFUSED'));
+		expect(await codeOf(down.lookup('1.2.3'))).toBe('orthanc.unreachable');
+		expect(await codeOf(down.postInstance(new Uint8Array(1)))).toBe(
+			'orthanc.unreachable',
+		);
+	});
+
+	it('types a lookup body that is not JSON or breaks off', async () => {
+		const broken = new ReadableStream<Uint8Array>({
+			start: (controller) => controller.error(new TypeError('socket closed')),
+		});
+		for (const body of ['<html>', broken]) {
+			const orthanc = client(() => new Response(body));
+			expect(await codeOf(orthanc.lookup('1.2.3'))).toBe(
+				'orthanc.bad-response',
+			);
+		}
+	});
+
 	it('never carries Orthanc text or credentials in an error message', async () => {
 		const orthanc = client(
 			() => new Response('secret detail', { status: 500 }),
